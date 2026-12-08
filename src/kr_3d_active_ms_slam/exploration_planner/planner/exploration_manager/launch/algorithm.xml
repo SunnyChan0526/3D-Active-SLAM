@@ -30,6 +30,9 @@
   <arg name="handheld_z_min" default="0.1"/>
   <arg name="handheld_z_max" default="0.4"/>
   <arg name="handheld_z_samples" default="3"/>
+  <!-- Transform SLAM-frame goals into the VIO frame with /factor_graph_atl/quadrotor/sloam_to_vio_odom.
+       The author's drone setup leaves it off (subscribes to the _fake topic). -->
+  <arg name="drift_compensation" default="$(arg handheld_auto)"/>
 
 
   <!-- main node -->
@@ -73,7 +76,7 @@
     <param name="handheld_height/z_max" value="$(arg handheld_z_max)" type="double"/>
     <param name="handheld_height/z_samples" value="$(arg handheld_z_samples)" type="int"/>
     <param name="exploration/drift_topic"
-           value="$(eval '/factor_graph_atl/quadrotor/sloam_to_vio_odom' if arg('handheld_auto') else '/factor_graph_atl/quadrotor/sloam_to_vio_odom_fake')"/>
+           value="$(eval '/factor_graph_atl/quadrotor/sloam_to_vio_odom' if arg('drift_compensation') else '/factor_graph_atl/quadrotor/sloam_to_vio_odom_fake')"/>
 
     <!-- Exploration manager -->
 

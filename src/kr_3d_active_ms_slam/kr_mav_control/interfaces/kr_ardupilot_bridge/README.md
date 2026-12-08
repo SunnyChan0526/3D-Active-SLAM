@@ -29,6 +29,35 @@ roslaunch kr_ardupilot_bridge ardupilot_bridge.launch fcu_url:=/dev/ttyACM0:9216
 # SITL:
 roslaunch kr_ardupilot_bridge ardupilot_bridge.launch fcu_url:=udp://127.0.0.1:14550@
 ```
+### Drone-mode exploration: `setup/flight_ardupilot.launch`
+Starts the camera, VINS and the SLAM stack; the planner with `planning_only:=false`; and `launch/control.launch`, which runs:
+- `trackers_manager`, using VINS `imu_propagate` as odometry
+- `tracker_services.py`, which replaces `mav_services`. That node runs its own arm and takeoff state machine, which conflicts with ArduPilot.
+- this bridge and MAVROS
+
+Planner commands are in the VIO frame: trajectories start at the VINS position, and SLAM-frame goals go through `compensateDrift()` with `drift_compensation:=true`.
+
+First-flight defaults:
+- `max_vel` 0.5, `max_acc` 1.0
+- bridge `max_speed` 0.6
+- geofence ±3 m in x and y, 0.2–1.5 m in z
+
+Nothing in the launch arms the vehicle or changes its mode. Procedure:
+1. `roslaunch setup/flight_ardupilot.launch` (add `fcu_url:=...` if needed).
+2. The pilot arms and takes off in LOITER or ALT_HOLD, then switches to GUIDED. ArduPilot holds position, because the bridge sends nothing until a tracker is active.
+3. `rosservice call /quadrotor/tracker_services/hover`: LineTrackerMinJerk holds the current VINS pose.
+4. `rosservice call /quadrotor/tracker_services/start_exploration`: publishes `/quadrotor/waypoints`, and the FSM leaves WAIT_TRIGGER.
+   - For each trajectory, the planner sends a PolyTracker goal, then calls `tracker_services/poly_tracker`.
+5. To abort, switch out of GUIDED on the RC.
+
+`tracker_services` services (all `std_srvs/Trigger`):
+
+| Service | Action |
+|---|---|
+| `~hover` | Holds the current pose with LineTrackerMinJerk |
+| `~poly_tracker` | Transitions to PolyTracker. This is the planner's `srv_name`. It fails if no PolyTracker goal has been received yet. |
+| `~start_exploration` | Publishes the FSM trigger |
+
 Image: `docker/Dockerfile.mavros` builds `activeslam:noetic-mavros`, which adds MAVROS and the GeographicLib datasets. `docker/run.sh` picks that image automatically on Jetson.
 
 ## Tests
@@ -45,6 +74,24 @@ Image: `docker/Dockerfile.mavros` builds `activeslam:noetic-mavros`, which adds 
   rosrun kr_ardupilot_bridge ardupilot_bridge.py ~odom:=/mavros/local_position/odom \
       ~position_cmd:=/test/position_cmd _forward_vision:=false
   python3 test/sitl_flight_test.py
+  ```
+
+- `test/sitl_tracker_test.py`: tests the whole `control.launch` chain against SITL. It checks:
+  - nothing is sent before `hover`
+  - `hover` holds position
+  - a LineTracker goal (as in `msPlannerManager::goTo`)
+  - a PolyTracker goal followed by the `poly_tracker` service, the same order as `publishTraj`
+  - `start_exploration`
+
+  Passed on 2026-12-08:
+  - hold drift 0.03 m
+  - line goal error 0.01 m
+  - poly trajectory error 0.02 m
+  ```bash
+  roslaunch kr_ardupilot_bridge control.launch fcu_url:=tcp://127.0.0.1:5760 \
+      tracker_odom_topic:=/mavros/local_position/odom vision_odom_topic:=/mavros/local_position/odom \
+      forward_vision:=false
+  python3 test/sitl_tracker_test.py
   ```
 
 **ArduPilot streams no telemetry until asked.** Call `/mavros/set_stream_rate` once after connecting, or set the `SRx_*` parameters of the telemetry port. Without it, `/mavros/local_position/odom` stays silent.
@@ -66,11 +113,9 @@ Image: `docker/Dockerfile.mavros` builds `activeslam:noetic-mavros`, which adds 
 - **Guided limits**: `WPNAV_SPEED` etc. small for first flights.
 
 ## Open items before autonomous flight
-1. **Frame of `position_cmd`.**
-   - The bridge assumes the trackers command in the same frame that feeds EKF3 (VINS).
-   - If the planner/trackers run on the SLAM-corrected pose, the command has to be transformed SLAM → VIO, otherwise an SLC correction (up to about 0.8 m seen on 2026-11-17) becomes a sudden target jump. `max_jump` refuses targets more than 1 m from the vehicle, but smaller jumps still get through.
-2. **Flight launch.** A drone-mode launch still needs:
-   - `trackers_manager` + `mav_services` (no `so3_control`)
-   - the planner with `fsm/planning_only:=false`
-   - this bridge
+1. **VINS → EKF3 is untested.**
+   - SITL uses GPS.
+   - First real check: GUIDED hover, with a pilot ready on the RC.
+   - Before that, confirm on the ground that the EKF3 pose follows VINS.
+2. **The full planner in drone mode has not flown in SITL.** Only `control.launch` was tested; the planner needs the camera and VINS.
 3. **Hardware.** Kalibr camera–IMU calibration on the airframe, and a vibration-damped camera mount.

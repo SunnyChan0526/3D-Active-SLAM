@@ -1,0 +1,46 @@
+<launch>
+  <!-- ArduPilot control chain: trackers_manager + tracker_services + bridge (+ MAVROS).
+       Used by setup/flight_ardupilot.launch and by test/sitl_tracker_test.py. -->
+  <arg name="mav_name" default="quadrotor"/>
+  <arg name="fcu_url" default="/dev/ttyACM0:921600"/>
+  <arg name="gcs_url" default=""/>
+  <arg name="start_mavros" default="true"/>
+  <arg name="tracker_odom_topic" default="/vins_estimator/imu_propagate"/>
+  <arg name="vision_odom_topic" default="/vins_estimator/odometry"/>
+  <arg name="forward_vision" default="true"/>
+  <arg name="max_vel" default="0.5"/>
+  <arg name="max_acc" default="1.0"/>
+  <arg name="bridge_max_speed" default="0.6"/>
+  <arg name="geofence_min" default="[-3.0, -3.0, 0.2]"/>
+  <arg name="geofence_max" default="[3.0, 3.0, 1.5]"/>
+
+  <group ns="$(arg mav_name)">
+    <node pkg="nodelet" type="nodelet" name="trackers_manager"
+          args="standalone kr_trackers_manager/TrackersManager" output="screen">
+      <rosparam file="$(find kr_mav_launch)/config/trackers.yaml"/>
+      <rosparam file="$(find kr_mav_launch)/config/tracker_params.yaml"/>
+      <param name="line_tracker_min_jerk/default_v_des" value="$(arg max_vel)"/>
+      <param name="line_tracker_min_jerk/default_a_des" value="$(arg max_acc)"/>
+      <remap from="~odom" to="$(arg tracker_odom_topic)"/>
+      <remap from="~cmd" to="position_cmd"/>
+    </node>
+
+    <node pkg="kr_ardupilot_bridge" type="tracker_services.py" name="tracker_services" output="screen">
+      <param name="trackers_manager" value="/$(arg mav_name)/trackers_manager"/>
+      <remap from="~odom" to="$(arg vision_odom_topic)"/>
+      <remap from="~waypoints" to="/$(arg mav_name)/waypoints"/>
+    </node>
+  </group>
+
+  <include file="$(find kr_ardupilot_bridge)/launch/ardupilot_bridge.launch">
+    <arg name="fcu_url" value="$(arg fcu_url)"/>
+    <arg name="gcs_url" value="$(arg gcs_url)"/>
+    <arg name="start_mavros" value="$(arg start_mavros)"/>
+    <arg name="odom_topic" value="$(arg vision_odom_topic)"/>
+    <arg name="forward_vision" value="$(arg forward_vision)"/>
+    <arg name="position_cmd_topic" value="/$(arg mav_name)/position_cmd"/>
+    <arg name="max_speed" value="$(arg bridge_max_speed)"/>
+    <arg name="geofence_min" value="$(arg geofence_min)"/>
+    <arg name="geofence_max" value="$(arg geofence_max)"/>
+  </include>
+</launch>
