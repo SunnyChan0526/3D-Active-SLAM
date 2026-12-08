@@ -30,6 +30,13 @@ class LoopClosureSubmapNode(object):
         self.lowest_reached_altitude = None
         self.highest_reached_altitude = None
         self.num_floors = None
+        # rospy runs each subscriber callback in its own thread, so the trajectory
+        # callback can replace the history while the landmark callback is reading
+        # it (seen as "shapes (502,) (503,)"). The trajectory callback therefore
+        # builds everything locally and publishes it as ONE tuple
+        # (positions_with_inds, lowest_altitude, num_floors); a single attribute
+        # assignment is atomic, and readers take one consistent snapshot of it.
+        self.robot_history_snapshot = None
 
         ###################################### MOST IMPORANT PARAMETERS ######################################
         # assumed floor height (should be similar to the actual floor height)
@@ -88,7 +95,11 @@ class LoopClosureSubmapNode(object):
         # add each raw point to the set of robot history positions as a tuple (x, y, z)
         
         # robot_history_positions_array will be Nx4, where N is number of poses (in msg.markers), and 4 is (x, y, z, key_pose_ind)
-        self.robot_history_positions_with_inds_array = np.zeros((len(all_markers), 4))
+        if len(all_markers) == 0:
+            print("robot trajectory message is empty!")
+            return
+        # Built locally; published to the other callback only once complete.
+        positions_with_inds = np.zeros((len(all_markers), 4))
 
         # print("number of robot history positions before adding current trajectory is: ", len(self.robot_history_positions))
         # time this operation 
@@ -101,20 +112,25 @@ class LoopClosureSubmapNode(object):
             cur_position = cur_marker.pose.position
             cur_key_pose_ind = cur_marker.id
             # add the current position to the robot history positions
-            self.robot_history_positions_with_inds_array[i, 0] = cur_position.x
-            self.robot_history_positions_with_inds_array[i, 1] = cur_position.y
-            self.robot_history_positions_with_inds_array[i, 2] = cur_position.z
-            self.robot_history_positions_with_inds_array[i, 3] = cur_key_pose_ind
+            positions_with_inds[i, 0] = cur_position.x
+            positions_with_inds[i, 1] = cur_position.y
+            positions_with_inds[i, 2] = cur_position.z
+            positions_with_inds[i, 3] = cur_key_pose_ind
 
-        
+
         # update the multi floor information, estimate the number of floors in the environment
-        self.lowest_reached_altitude = np.min(self.robot_history_positions_with_inds_array[:, 2])
-        self.lowest_reached_altitude = min(self.lowest_reached_altitude, 0.0) # floor should be lower than or equal to 0
-        self.highest_reached_altitude = np.max(self.robot_history_positions_with_inds_array[:, 2])
-        self.num_floors = 1.0 + np.floor((self.highest_reached_altitude - self.lowest_reached_altitude) / self.floor_height)
-        print("lowest reached altitude is: ", self.lowest_reached_altitude)
-        print("highest reached altitude is: ", self.highest_reached_altitude)
-        print("estimated number of floors in the environment is: ", self.num_floors)
+        lowest = min(np.min(positions_with_inds[:, 2]), 0.0) # floor should be lower than or equal to 0
+        highest = np.max(positions_with_inds[:, 2])
+        num_floors = 1.0 + np.floor((highest - lowest) / self.floor_height)
+        # Publish atomically (see robot_history_snapshot in __init__).
+        self.robot_history_snapshot = (positions_with_inds, lowest, num_floors)
+        self.robot_history_positions_with_inds_array = positions_with_inds
+        self.lowest_reached_altitude = lowest
+        self.highest_reached_altitude = highest
+        self.num_floors = num_floors
+        print("lowest reached altitude is: ", lowest)
+        print("highest reached altitude is: ", highest)
+        print("estimated number of floors in the environment is: ", num_floors)
 
 
         # timer stuff
@@ -122,7 +138,7 @@ class LoopClosureSubmapNode(object):
         time_elapsed = end_time - start_time
         # print time elapsed with 5 decimal places
         print("time to add current trajectory to robot history positions is: {:.5f} (seconds)".format(time_elapsed))
-        print("number of robot history positions AFTER adding current trajectory is: ", self.robot_history_positions_with_inds_array.shape[0])
+        print("number of robot history positions AFTER adding current trajectory is: ", positions_with_inds.shape[0])
         
     
     def semantic_map_cb(self, msg):
@@ -137,27 +153,31 @@ class LoopClosureSubmapNode(object):
 
 
     def cluster_multi_floor_landmarks(self, landmark_positions):
+        # One consistent snapshot for the whole call: the trajectory callback may
+        # publish a new history at any moment (see robot_history_snapshot).
+        snapshot = self.robot_history_snapshot
         # check if the robot history positions is empty
-        if self.robot_history_positions_with_inds_array is None:
+        if snapshot is None:
             print("robot history positions is empty!")
             return
         elif len(landmark_positions) == 0:
             print("landmark positions is empty!")
             return
         else:
+            robot_history, lowest_altitude, num_floors = snapshot
             # convert landmark_positions into a numpy array
             landmark_positions_array = np.array(list(landmark_positions))
 
             # separate landmarks into different floors
-            for floor in range(int(self.num_floors)):
-                floor_height_range = [self.lowest_reached_altitude + floor * self.floor_height, self.lowest_reached_altitude + (floor + 1) * self.floor_height]
+            for floor in range(int(num_floors)):
+                floor_height_range = [lowest_altitude + floor * self.floor_height, lowest_altitude + (floor + 1) * self.floor_height]
                 # dilate the floor height range
                 floor_height_range[0] -= self.floor_height_dilation
                 floor_height_range[1] += self.floor_height_dilation
                 # get all landmarks in the current floor
                 landmarks_in_current_floor = landmark_positions_array[(landmark_positions_array[:, 2] >= floor_height_range[0]) & (landmark_positions_array[:, 2] < floor_height_range[1])]
                 # get all robot poses in the current floor
-                robot_poses_with_inds_in_current_floor = self.robot_history_positions_with_inds_array[(self.robot_history_positions_with_inds_array[:, 2] >= floor_height_range[0]) & (self.robot_history_positions_with_inds_array[:, 2] < floor_height_range[1])]
+                robot_poses_with_inds_in_current_floor = robot_history[(robot_history[:, 2] >= floor_height_range[0]) & (robot_history[:, 2] < floor_height_range[1])]
                 # print the number of landmarks in the current floor
                 print("number of landmarks in floor {} is: ".format(floor), len(landmarks_in_current_floor))
                 # print the number of robot poses in the current floor
