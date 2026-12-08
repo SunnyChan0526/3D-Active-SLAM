@@ -41,9 +41,29 @@
   <arg name="slc_ig_weight" default="6.0"/>
   <arg name="semantic_cpu_threads" default="1"/>
   <arg name="semantic_cpu_nice" default="10"/>
-  <!-- High-rate VINS propagation for the trackers; optimized VINS pose for EKF3. -->
-  <arg name="tracker_odom_topic" default="/vins_estimator/imu_propagate"/>
-  <arg name="vision_odom_topic" default="/vins_estimator/odometry"/>
+  <!-- VINS reports the D435i IMU optical frame (x right, y down, z forward; body_T_cam0 is
+       identity). vins_body_odom.py republishes it in the vehicle body frame (FLU) for
+       everything on the flight path: EKF3 (vision_pose), trackers, tracker_services and the
+       planner's VIO input. The SLAM side keeps the raw topics (active_slam_input converts).
+       camera_mount_rpy: camera relative to the body in rad, e.g. [0, 0.26, 0] = 15 deg down. -->
+  <arg name="vins_sensor_frame" default="optical"/>
+  <arg name="camera_mount_rpy" default="[0.0, 0.0, 0.0]"/>
+  <!-- High-rate VINS propagation for the trackers; optimized VINS pose for EKF3 and planner. -->
+  <arg name="tracker_odom_topic" default="/vins_estimator/imu_propagate_body"/>
+  <arg name="vision_odom_topic" default="/vins_estimator/odometry_body"/>
+
+  <node pkg="kr_ardupilot_bridge" type="vins_body_odom.py" name="vins_body_odom" output="screen">
+    <param name="sensor_frame" value="$(arg vins_sensor_frame)"/>
+    <rosparam param="mount_rpy" subst_value="true">$(arg camera_mount_rpy)</rosparam>
+    <remap from="~input" to="/vins_estimator/odometry"/>
+    <remap from="~output" to="/vins_estimator/odometry_body"/>
+  </node>
+  <node pkg="kr_ardupilot_bridge" type="vins_body_odom.py" name="vins_body_propagate" output="screen">
+    <param name="sensor_frame" value="$(arg vins_sensor_frame)"/>
+    <rosparam param="mount_rpy" subst_value="true">$(arg camera_mount_rpy)</rosparam>
+    <remap from="~input" to="/vins_estimator/imu_propagate"/>
+    <remap from="~output" to="/vins_estimator/imu_propagate_body"/>
+  </node>
 
   <include file="$(dirname)/all_legacy_planning_only.launch">
     <arg name="start_planner" value="false"/>
@@ -66,6 +86,7 @@
     <arg name="planning_only" value="false"/>
     <arg name="handheld_auto" value="false"/>
     <arg name="drift_compensation" value="$(arg drift_compensation)"/>
+    <arg name="vio_odom_topic" value="$(arg vision_odom_topic)"/>
     <arg name="mapper_config" value="$(arg mapper_config)"/>
     <arg name="waypoints_topic" value="/$(arg mav_name)/waypoints"/>
     <arg name="tracker_topic" value="/$(arg mav_name)/trackers_manager/poly_tracker/PolyTracker/goal"/>

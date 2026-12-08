@@ -7,7 +7,9 @@ topic) into VINS-like odometry:
     from ENU (a real VINS world frame has an arbitrary heading)
   - header stamp = sample time, published ~delay seconds later (VINS latency)
   - Gaussian position noise ~noise (m)
-Publishes nav_msgs/Odometry on ~odom (child frame: body FLU).
+  - orientation of the camera IMU optical frame (~sensor_frame 'optical', default),
+    like the real D435i VINS config, or of the body FLU frame ('flu')
+Publishes nav_msgs/Odometry on ~odom.
 ~pause (std_srvs/SetBool): true stops publishing, to simulate VINS loss.
 """
 import collections
@@ -20,6 +22,7 @@ from mavros_msgs.srv import CommandLong
 from nav_msgs.msg import Odometry
 from std_srvs.srv import SetBool, SetBoolResponse
 from tf.transformations import quaternion_from_euler
+from kr_ardupilot_bridge import frames
 
 SIM_STATE_ID = 108
 EARTH_R = 6378137.0
@@ -39,6 +42,10 @@ class FakeVins(object):
         self.noise = rospy.get_param('~noise', 0.01)
         self.yaw_offset = rospy.get_param('~yaw_offset', 0.6)
         self.rate = rospy.get_param('~rate', 30.0)
+        # 'optical': orientation of the D435i IMU optical frame, as the real VINS config reports it
+        sensor_frame = rospy.get_param('~sensor_frame', 'optical')
+        self.flu_to_sensor = (None if sensor_frame == 'flu'
+                              else frames.transpose(frames.sensor_from_flu(sensor_frame)))
         self.origin = None
         self.paused = False
         self.last_pub = 0.0
@@ -93,6 +100,8 @@ class FakeVins(object):
         p.z = u + random.gauss(0, self.noise)
         yaw = math.pi / 2 - yaw_ned - self.yaw_offset  # NED/FRD -> ENU/FLU, then into the VINS frame
         q = quaternion_from_euler(roll, -pitch, yaw)
+        if self.flu_to_sensor is not None:  # report the camera IMU (optical) frame like real VINS
+            q = frames.matrix_to_quat(frames.matmul(frames.quat_to_matrix(*q), self.flu_to_sensor))
         o = odom.pose.pose.orientation
         o.x, o.y, o.z, o.w = q
         v = odom.twist.twist.linear  # world frame, as VINS publishes it

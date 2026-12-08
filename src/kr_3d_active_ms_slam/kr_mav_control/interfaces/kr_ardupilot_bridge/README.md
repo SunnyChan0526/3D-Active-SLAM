@@ -37,6 +37,23 @@ Starts the camera, VINS and the SLAM stack; the planner with `planning_only:=fal
 
 Planner commands are in the VIO frame: trajectories start at the VINS position, and SLAM-frame goals go through `compensateDrift()` with `drift_compensation:=true`.
 
+**VINS body frame.** With the D435i config (`body_T_cam0` = identity, IMU `/camera/imu`), VINS reports the pose of the camera IMU **optical** frame: x right, y down, z forward. A handheld bag from 2026-12-07 showed:
+- roll median −89°
+- the heading of body x is 90° off the walking direction
+
+Passed on as is, EKF3 heading would be 90° wrong, and so would the planner's yaw (`atan2` of body x).
+
+`scripts/vins_body_odom.py` republishes both VINS topics in the vehicle body frame FLU (x forward, y left, z up). After conversion, the same bag gives roll −0.4°.
+
+| Raw topic | Body-frame topic | Used by |
+|---|---|---|
+| `/vins_estimator/odometry` | `/vins_estimator/odometry_body` | EKF3 vision pose, `tracker_services`, planner `/odom_vio` |
+| `/vins_estimator/imu_propagate` | `/vins_estimator/imu_propagate_body` | `trackers_manager` |
+
+- The SLAM side keeps the raw topics. `ActiveSlamInputNode` already does the same conversion.
+- Position stays at the camera IMU. Set `VISO_POS_X/Y/Z` to its offset from the centre of gravity.
+- For a tilted camera, set `camera_mount_rpy` on the flight launch. Example: `[0, 0.26, 0]` is 15° tilted down.
+
 First-flight defaults:
 - `max_vel` 0.5, `max_acc` 1.0
 - bridge `max_speed` 0.6
@@ -62,6 +79,7 @@ Image: `docker/Dockerfile.mavros` builds `activeslam:noetic-mavros`, which adds 
 
 ## Tests
 - `python3 test/test_logic.py`: decision logic, no ROS needed.
+- `python3 test/test_frames.py`: VINS optical → body conversion, including a tilted mount, with no ROS needed.
 - `test/ros_smoke_test.py`: fake VINS and position commands against a running bridge. It checks the content of the setpoints, the geofence, the jump limit, and that sending stops when vision or commands are lost.
 - `test/sitl_flight_test.py`: ArduCopter SITL. It flies a 0.8 m square through the bridge and checks the geofence refusal, the 2 m jump refusal, and that the vehicle holds when commands stop.
   - SITL uses simulated GPS, so this test covers the command path only, not VINS → EKF3.
@@ -96,9 +114,10 @@ Image: `docker/Dockerfile.mavros` builds `activeslam:noetic-mavros`, which adds 
 
 - `test/sitl_extnav_test.py`: tests VINS → EKF3 with no GPS.
   - SITL runs with `test/sitl/extnav.parm`: GPS off; EKF3 position, height and yaw come from ExternalNav.
-  - `test/fake_vins.py` turns SITL ground truth (`SIM_STATE`) into `/vins_estimator/odometry`. It adds 80 ms latency, 1 cm noise and a 0.6 rad heading offset, because a real VINS world frame does not point north.
-  - The bridge forwards that odometry to `/mavros/vision_pose/pose`. `test/sitl/extnav_sitl.launch` starts the rig.
+  - `test/fake_vins.py` turns SITL ground truth (`SIM_STATE`) into `/vins_estimator/odometry`, with the orientation in the camera IMU optical frame like the real config. It adds 80 ms latency, 1 cm noise and a 0.6 rad heading offset, because a real VINS world frame does not point north.
+  - `vins_body_odom.py` converts that to `/vins_estimator/odometry_body`. The bridge forwards it to `/mavros/vision_pose/pose`, and the trackers use it too, wired the same as in the flight launch. `test/sitl/extnav_sitl.launch` starts the rig.
   - The test checks:
+    - raw VINS roll is about −90° and body-frame roll is about 0
     - the EKF origin is set
     - EKF3 converges to the vision pose
     - home is set
@@ -110,6 +129,7 @@ Image: `docker/Dockerfile.mavros` builds `activeslam:noetic-mavros`, which adds 
     - EKF vs vision: 0.06 m and 0.002 rad at most in flight
     - hover drift 0.03 m, goal error 0.02 m
     - bridge stopped 0.4 s after VINS loss; LAND after 8 s
+    - Rerun with optical-frame VINS and the conversion: all PASS; EKF vs vision 0.07 m and 0.002 rad at most, goal error 0.04 m
   - Not covered: real VINS quality (drift, jumps, latency spikes) and vibration.
   ```bash
   docker run -d --rm --network host --name ardupilot-sitl -v $PWD/test/sitl:/extnav:ro \
@@ -129,7 +149,7 @@ Image: `docker/Dockerfile.mavros` builds `activeslam:noetic-mavros`, which adds 
   - `GPS_TYPE` = 0
   - `COMPASS_USE*` = 0, because yaw comes from VINS
 - **Camera offset and latency**
-  - `VISO_POS_X/Y/Z`: camera position relative to the vehicle's centre of gravity
+  - `VISO_POS_X/Y/Z`: position of the D435i IMU relative to the vehicle's centre of gravity, in metres, body FRD (x forward, y right, z down). These only appear after `VISO_TYPE` is set and the FC rebooted.
   - `VISO_DELAY_MS`: measured VINS latency; recent measurements had p50 of about 0.07–0.09 s
 - **EKF origin and home**: with no GPS, set both after every boot, before arming. Without home, arming fails with `AHRS: waiting for home`.
   ```bash

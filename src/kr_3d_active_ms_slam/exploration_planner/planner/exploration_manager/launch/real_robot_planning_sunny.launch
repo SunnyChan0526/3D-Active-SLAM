@@ -17,6 +17,10 @@
   <arg name="service_transition_topic" default="/sunny_mapping_test/disabled_transition"/>
   <arg name="max_vel" default="1.0"/>
   <arg name="max_acc" default="2.0"/>
+  <!-- Raw VINS reports the D435i IMU optical frame (x right, y down, z forward), so the
+       planner's yaw (heading of body x) is 90 deg off on it. flight_ardupilot.launch
+       passes the body-frame (FLU) topic from kr_ardupilot_bridge/vins_body_odom.py. -->
+  <arg name="vio_odom_topic" default="/vins_estimator/odometry"/>
   <!-- Real D435i mapping test -->
   <arg name="mapper_config"
        default="$(find exploration_manager)/config/mapper_sunny.yaml"/>
@@ -43,7 +47,7 @@
          value="/factor_graph_atl/quadrotor/high_freq_odom"/>
 
     <arg name="vio_odom_topic"
-         value="/vins_estimator/odometry"/>
+         value="$(arg vio_odom_topic)"/>
 
     <arg name="frame_id" value="world"/>
 

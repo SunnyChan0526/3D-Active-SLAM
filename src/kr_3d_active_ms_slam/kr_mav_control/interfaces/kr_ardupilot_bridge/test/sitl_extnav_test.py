@@ -2,8 +2,9 @@
 """SITL test of VINS -> EKF3 external nav with no GPS (simulation only).
 
 Expects SITL started with test/sitl/extnav.parm and test/sitl/extnav_sitl.launch
-(fake VINS with latency, noise and a yaw offset, the bridge forwarding vision,
-trackers_manager and tracker_services on /vins_estimator/odometry).
+(fake VINS in the camera IMU optical frame with latency, noise and a yaw offset,
+vins_body_odom converting it to /vins_estimator/odometry_body, the bridge forwarding
+that as vision, trackers_manager and tracker_services on the body-frame topic).
 
 Checks:
   1. EKF3 converges to the vision pose on the ground (position and yaw, in the
@@ -26,10 +27,11 @@ from std_msgs.msg import String
 from std_srvs.srv import SetBool, Trigger
 
 rospy.init_node('sitl_extnav_test')
-st = {'state': State(), 'ekf': None, 'vins': None, 'bridge': ''}
+st = {'state': State(), 'ekf': None, 'vins': None, 'raw': None, 'bridge': ''}
 rospy.Subscriber('/mavros/state', State, lambda m: st.__setitem__('state', m))
 rospy.Subscriber('/mavros/local_position/odom', Odometry, lambda m: st.__setitem__('ekf', m))
-rospy.Subscriber('/vins_estimator/odometry', Odometry, lambda m: st.__setitem__('vins', m))
+rospy.Subscriber('/vins_estimator/odometry_body', Odometry, lambda m: st.__setitem__('vins', m))
+rospy.Subscriber('/vins_estimator/odometry', Odometry, lambda m: st.__setitem__('raw', m))
 rospy.Subscriber('/ardupilot_bridge/status', String, lambda m: st.__setitem__('bridge', m.data))
 results = []
 
@@ -69,8 +71,19 @@ for srv in ('/mavros/set_mode', '/mavros/cmd/arming', '/mavros/cmd/takeoff', '/m
     rospy.wait_for_service(srv, timeout=90)
 wait(lambda: st['state'].connected, 60, 'FCU')
 rospy.ServiceProxy('/mavros/set_stream_rate', StreamRate)(stream_id=0, message_rate=20, on_off=True)
-if not wait(lambda: st['vins'] is not None, 30, 'fake VINS'):
+if not wait(lambda: st['vins'] is not None and st['raw'] is not None, 30, 'fake VINS'):
     sys.exit(2)
+
+
+def roll(key):
+    q = st[key].pose.pose.orientation
+    return math.atan2(2.0 * (q.w * q.x + q.y * q.z), 1.0 - 2.0 * (q.x * q.x + q.y * q.y))
+
+
+# Raw VINS is in the camera IMU optical frame (roll ~ -90 deg on the ground); the flight
+# path must use the converted body frame (roll ~ 0).
+check('VINS optical -> body conversion', abs(roll('raw') + math.pi / 2) < 0.1 and abs(roll('vins')) < 0.1,
+      'roll raw %.1f deg, body %.1f deg' % (math.degrees(roll('raw')), math.degrees(roll('vins'))))
 
 # No GPS: the EKF needs an origin before it can output a local position.
 origin_pub = rospy.Publisher('/mavros/global_position/set_gp_origin', GeoPointStamped, queue_size=1)
