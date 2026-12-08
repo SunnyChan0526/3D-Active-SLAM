@@ -94,18 +94,52 @@ Image: `docker/Dockerfile.mavros` builds `activeslam:noetic-mavros`, which adds 
   python3 test/sitl_tracker_test.py
   ```
 
+- `test/sitl_extnav_test.py`: tests VINS → EKF3 with no GPS.
+  - SITL runs with `test/sitl/extnav.parm`: GPS off; EKF3 position, height and yaw come from ExternalNav.
+  - `test/fake_vins.py` turns SITL ground truth (`SIM_STATE`) into `/vins_estimator/odometry`. It adds 80 ms latency, 1 cm noise and a 0.6 rad heading offset, because a real VINS world frame does not point north.
+  - The bridge forwards that odometry to `/mavros/vision_pose/pose`. `test/sitl/extnav_sitl.launch` starts the rig.
+  - The test checks:
+    - the EKF origin is set
+    - EKF3 converges to the vision pose
+    - home is set
+    - the vehicle arms without GPS
+    - takeoff, hover and a 0.8 m LineTracker goal in the rotated VINS frame
+    - EKF stays close to vision during flight
+    - when VINS stops, the bridge stops and the EKF failsafe switches to LAND
+  - Passed on 2026-12-08:
+    - EKF vs vision: 0.06 m and 0.002 rad at most in flight
+    - hover drift 0.03 m, goal error 0.02 m
+    - bridge stopped 0.4 s after VINS loss; LAND after 8 s
+  - Not covered: real VINS quality (drift, jumps, latency spikes) and vibration.
+  ```bash
+  docker run -d --rm --network host --name ardupilot-sitl -v $PWD/test/sitl:/extnav:ro \
+      --entrypoint /ardupilot/build/sitl/bin/arducopter ardupilot-sitl:copter-4.5 --model quad \
+      --defaults /ardupilot/Tools/autotest/default_params/copter.parm,/extnav/extnav.parm -I0
+  roslaunch $(rospack find kr_ardupilot_bridge)/test/sitl/extnav_sitl.launch
+  python3 test/sitl_extnav_test.py
+  ```
+
 **ArduPilot streams no telemetry until asked.** Call `/mavros/set_stream_rate` once after connecting, or set the `SRx_*` parameters of the telemetry port. Without it, `/mavros/local_position/odom` stays silent.
 
 ## ArduPilot setup (verify every name and value against the docs for your firmware version)
-- **External nav into EKF3**
-  - `VISO_TYPE` = MAVLink
-  - `EK3_SRC1_POSXY`, `EK3_SRC1_VELXY`, `EK3_SRC1_YAW` = ExternalNav
-  - `EK3_SRC1_POSZ` = ExternalNav or Baro
-  - `GPS_TYPE` = 0 indoors
+- **External nav into EKF3**: start from `test/sitl/extnav.parm`, which passed in SITL on Copter 4.5:
+  - `VISO_TYPE` = 1 (MAVLink)
+  - `EK3_SRC1_POSXY`, `EK3_SRC1_POSZ`, `EK3_SRC1_YAW` = 6 (ExternalNav)
+  - `EK3_SRC1_VELXY`, `EK3_SRC1_VELZ` = 0, because the bridge sends pose only
+  - `GPS_TYPE` = 0
+  - `COMPASS_USE*` = 0, because yaw comes from VINS
 - **Camera offset and latency**
   - `VISO_POS_X/Y/Z`: camera position relative to the vehicle's centre of gravity
   - `VISO_DELAY_MS`: measured VINS latency; recent measurements had p50 of about 0.07–0.09 s
-- **EKF origin**: with no GPS it must be set once, e.g. via `/mavros/global_position/set_gp_origin`.
+- **EKF origin and home**: with no GPS, set both after every boot, before arming. Without home, arming fails with `AHRS: waiting for home`.
+  ```bash
+  rostopic pub -r 2 /mavros/global_position/set_gp_origin geographic_msgs/GeoPointStamped \
+      '{position: {latitude: -35.363261, longitude: 149.165230, altitude: 584.0}}'   # Ctrl-C once /mavros/global_position/gp_origin appears
+  rosservice call /mavros/cmd/set_home "{current_gps: true}"
+  ```
+  Any coordinates work for the origin. Publish it repeatedly, because a single message can be lost before the subscriber connects.
+  - Home must use `current_gps: true`. Do **not** pass the origin coordinates.
+  - MAVROS converts the origin altitude to ellipsoid height but does not convert home's. In SITL, a home given with the origin coordinates ended up about 20 m off in z, and a 1 m takeoff climbed to about 20 m.
 - **Failsafes**
   - EKF failsafe (`FS_EKF_ACTION`) → LAND
   - GCS / companion loss
@@ -113,9 +147,9 @@ Image: `docker/Dockerfile.mavros` builds `activeslam:noetic-mavros`, which adds 
 - **Guided limits**: `WPNAV_SPEED` etc. small for first flights.
 
 ## Open items before autonomous flight
-1. **VINS → EKF3 is untested.**
-   - SITL uses GPS.
-   - First real check: GUIDED hover, with a pilot ready on the RC.
-   - Before that, confirm on the ground that the EKF3 pose follows VINS.
+1. **VINS → EKF3 is tested only with a fake VINS in SITL.** On the real vehicle, in this order:
+   1. **Props off.** Carry the vehicle around a 2 m square and turn it 90°. `/mavros/local_position/pose` should follow `/vins_estimator/odometry`. Unplug the camera or stop VINS, and the EKF failsafe should trigger.
+   2. **Low LOITER on a tether.** LOITER uses EKF position only, with no companion commands.
+   3. **GUIDED**: call `hover`, then a short LineTracker goal.
 2. **The full planner in drone mode has not flown in SITL.** Only `control.launch` was tested; the planner needs the camera and VINS.
 3. **Hardware.** Kalibr camera–IMU calibration on the airframe, and a vibration-damped camera mount.

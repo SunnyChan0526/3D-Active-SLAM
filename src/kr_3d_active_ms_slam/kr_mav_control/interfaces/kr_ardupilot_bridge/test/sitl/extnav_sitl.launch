@@ -1,0 +1,23 @@
+<launch>
+  <!-- SITL ExternalNav test rig (simulation only): fake VINS from SITL ground truth
+       -> bridge -> /mavros/vision_pose/pose -> EKF3, plus the flight control chain
+       exactly as flight_ardupilot.launch starts it (VINS topic names unchanged).
+       SITL must run with test/sitl/extnav.parm, see README. -->
+  <arg name="fcu_url" default="tcp://127.0.0.1:5760"/>
+  <arg name="yaw_offset" default="0.6"/>
+  <arg name="delay" default="0.08"/>
+
+  <node pkg="kr_ardupilot_bridge" type="fake_vins.py" name="fake_vins" output="screen">
+    <param name="yaw_offset" value="$(arg yaw_offset)"/>
+    <param name="delay" value="$(arg delay)"/>
+    <param name="mavlink_topic" value="/mavlink/from"/>
+    <remap from="~odom" to="/vins_estimator/odometry"/>
+  </node>
+
+  <include file="$(find kr_ardupilot_bridge)/launch/control.launch">
+    <arg name="fcu_url" value="$(arg fcu_url)"/>
+    <arg name="tracker_odom_topic" value="/vins_estimator/odometry"/>
+    <arg name="vision_odom_topic" value="/vins_estimator/odometry"/>
+    <arg name="forward_vision" value="true"/>
+  </include>
+</launch>

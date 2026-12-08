@@ -7,6 +7,8 @@
        VINS odometry -> bridge -> /mavros/vision_pose/pose (EKF3 external nav)
 
        Nothing here arms, takes off or changes flight mode. Procedure:
+         0. No GPS: set EKF origin and home after every boot (kr_ardupilot_bridge README,
+            "EKF origin and home"); home with current_gps:true, never the origin coordinates.
          1. Pilot arms and takes off in LOITER/ALT_HOLD, then switches to GUIDED (ArduPilot holds).
          2. rosservice call /$(arg mav_name)/tracker_services/hover              (trackers hold here)
          3. rosservice call /$(arg mav_name)/tracker_services/start_exploration  (planner starts)
