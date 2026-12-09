@@ -1,0 +1,61 @@
+<launch>
+  <!-- Active SLAM on the drone WITHOUT VINS, flown manually (planning only).
+
+       The flight controller's own EKF (GPS/compass) replaces VINS: fcu_odom_as_vins.py
+       republishes /mavros/local_position/odom as /vins_estimator/odometry and
+       /vins_estimator/imu_propagate in VINS' exact conventions, so SLAM, semantics,
+       point clouds and the planner run unchanged.
+
+       Nothing is sent to the flight controller: no bridge, no trackers, planner in
+       planning_only mode. The pilot flies in LOITER/ALT_HOLD as usual.
+       Needs EKF position = GPS lock (outdoors). GPS accuracy (~1 m) limits map quality.
+       The origin (and the planner's map box around it) is the take-off point: nothing is
+       published until the first arming, so the stack can be started anywhere.
+
+       roslaunch setup/fcu_odom_mapping.launch fcu_url:=/dev/ttyACM0:115200
+       Bag (record:=true): setup/flight_runs/fcu_odom_mapping_*.bag -->
+  <arg name="fcu_url" default="/dev/ttyACM0:115200"/>
+  <arg name="gcs_url" default=""/>
+  <arg name="camera_mount_rpy" default="[0.0, 0.0, 0.0]"/>
+  <arg name="camera_offset" default="[0.0, 0.0, 0.0]"/>
+  <arg name="handheld_auto" default="true"/>
+  <arg name="start_rviz" default="false"/>
+  <arg name="start_camera" default="true"/>
+  <arg name="record" default="true"/>
+  <!-- Map box up to 4 m high (handheld mapper_sunny.yaml stops at 2 m). -->
+  <arg name="mapper_config" default="$(find exploration_manager)/config/mapper_flight.yaml"/>
+  <!-- SLC splits poses/landmarks into floors every slc_floor_height metres; 10 m keeps a
+       0-4 m flight on one floor (default 3.5 m would split it in two). -->
+  <arg name="slc_floor_height" default="10.0"/>
+
+  <include file="$(find mavros)/launch/apm.launch">
+    <arg name="fcu_url" value="$(arg fcu_url)"/>
+    <arg name="gcs_url" value="$(arg gcs_url)"/>
+  </include>
+
+  <node pkg="kr_ardupilot_bridge" type="fcu_odom_as_vins.py" name="fcu_odom_as_vins" output="screen">
+    <rosparam param="camera_mount_rpy" subst_value="true">$(arg camera_mount_rpy)</rosparam>
+    <rosparam param="camera_offset" subst_value="true">$(arg camera_offset)</rosparam>
+    <remap from="~input" to="/mavros/local_position/odom"/>
+    <remap from="~odometry" to="/vins_estimator/odometry"/>
+    <remap from="~imu_propagate" to="/vins_estimator/imu_propagate"/>
+  </node>
+
+  <include file="$(dirname)/all_legacy_planning_only.launch">
+    <arg name="start_vins" value="false"/>
+    <arg name="start_camera" value="$(arg start_camera)"/>
+    <arg name="start_rviz" value="$(arg start_rviz)"/>
+    <arg name="handheld_auto" value="$(arg handheld_auto)"/>
+    <arg name="mapper_config" value="$(arg mapper_config)"/>
+    <arg name="slc_floor_height" value="$(arg slc_floor_height)"/>
+  </include>
+
+  <!-- docker/run.sh containers are removed on exit, so record into the mounted repo
+       (bags are gitignored), not ~/.ros. -->
+  <arg name="bag_dir" default="$(dirname)/flight_runs"/>
+  <node if="$(arg record)" pkg="rosbag" type="record" name="fcu_odom_record" output="log"
+        args="-o $(arg bag_dir)/fcu_odom_mapping
+              /vins_estimator/odometry /mavros/local_position/odom /mavros/state
+              /mavros/global_position/raw/fix /factor_graph_atl/quadrotor/high_freq_odom
+              /factor_graph_atl/quadrotor/sloam_to_vio_odom /factor_graph_atl/loop_closure_submap"/>
+</launch>

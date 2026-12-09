@@ -29,6 +29,48 @@ roslaunch kr_ardupilot_bridge ardupilot_bridge.launch fcu_url:=/dev/ttyACM0:9216
 # SITL:
 roslaunch kr_ardupilot_bridge ardupilot_bridge.launch fcu_url:=udp://127.0.0.1:14550@
 ```
+### Active SLAM without VINS, manual flight: `setup/fcu_odom_mapping.launch`
+Runs the whole Active SLAM stack on the drone with VINS off: camera, SLAM, semantics, point clouds, SLC candidates, and the planner in planning-only mode.
+
+`scripts/fcu_odom_as_vins.py` takes the flight controller's GPS/compass EKF pose (`/mavros/local_position/odom`) and republishes it as `/vins_estimator/odometry` and `/vins_estimator/imu_propagate`, in VINS's exact conventions:
+- frame ids `world`/`world`
+- orientation of the camera IMU optical frame
+- origin at the **take-off point**: nothing is published until the first arming, and the origin is kept across disarm and re-arm (`~origin_on_arm`)
+- optical x along world +x at start
+- velocity in the world frame
+
+So the rest of the stack runs unchanged.
+
+Safety:
+- **Nothing is sent to the flight controller.** There is no bridge and no trackers, and the planner is in `planning_only` mode.
+- The pilot flies in LOITER or ALT_HOLD as usual.
+
+Limits:
+- The flight controller needs an EKF position, which means GPS lock outdoors.
+- Map quality is limited by GPS accuracy, about 1 m.
+
+```bash
+docker/run.sh   # then, inside the container:
+roslaunch setup/fcu_odom_mapping.launch fcu_url:=/dev/ttyACM0:115200   # gcs_url:=udp://@<laptop-ip>:14550 for QGC
+```
+- `record:=true` (default) writes `setup/flight_runs/fcu_odom_mapping_*.bag`: odometry, MAVROS state, GPS, SLAM odometry and SLC candidates.
+- `camera_mount_rpy` and `camera_offset` describe the camera's mounting on the body.
+- Map box, from the take-off point (`config/mapper_flight.yaml`):
+  - x from −8 to 8 m
+  - y from −3 to 30 m, with +y the camera's forward direction at take-off
+  - z up to 4 m (handheld `mapper_sunny.yaml` stops at 2 m)
+- `slc_floor_height:=10` keeps a 0–4 m flight on one SLC "floor". The default of 3.5 m would split the flight in two.
+
+Smoke test on 2026-12-09, with SITL as the flight controller and the live D435i:
+- All 14 nodes started.
+- `/vins_estimator/odometry` and `/vins_estimator/imu_propagate` ran at 30 Hz, with frame `world/world`, start position 0 and roll −89.9° (optical).
+- SLAM `high_freq_odom` ran at 5 Hz, and depth at 30 Hz.
+
+First real flight on 2026-12-09:
+- 44 s armed in LOITER, about 20 m flown, no node died.
+- The origin was then set on the first pose. It ended up about 35 m from the take-off point, either from EKF movement after power-up or from the vehicle being carried. The whole flight was outside the planner's map box, so there was no map and no planner output.
+- Since then, the origin is latched at arming. SITL check: 0 messages before arming, the first pose after arming is (0, 0, 0), and after a 2 m takeoff the pose is (−0.03, 0.03, 1.99).
+
 ### Drone-mode exploration: `setup/flight_ardupilot.launch`
 Starts the camera, VINS and the SLAM stack; the planner with `planning_only:=false`; and `launch/control.launch`, which runs:
 - `trackers_manager`, using VINS `imu_propagate` as odometry
