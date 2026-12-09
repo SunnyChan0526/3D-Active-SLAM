@@ -53,9 +53,15 @@
   <!-- docker/run.sh containers are removed on exit, so record into the mounted repo
        (bags are gitignored), not ~/.ros. -->
   <arg name="bag_dir" default="$(dirname)/flight_runs"/>
+  <!-- Besides odometry, the SLC chain (no point clouds, to keep the bag small):
+       semantic objects -> process_cloud cuboids / range-bearing -> SLAM landmarks and
+       trajectory -> loop_closure_submap_node -> SLC candidates. Shows where it stops. -->
   <node if="$(arg record)" pkg="rosbag" type="record" name="fcu_odom_record" output="log"
         args="-o $(arg bag_dir)/fcu_odom_mapping
               /vins_estimator/odometry /mavros/local_position/odom /mavros/state
               /mavros/global_position/raw/fix /factor_graph_atl/quadrotor/high_freq_odom
-              /factor_graph_atl/quadrotor/sloam_to_vio_odom /factor_graph_atl/loop_closure_submap"/>
+              /factor_graph_atl/quadrotor/sloam_to_vio_odom /factor_graph_atl/loop_closure_submap
+              /car_cuboids /car_cuboids_body /semantic_range_bearing_measurements
+              /factor_graph_atl/optimized_point_landmarks
+              /factor_graph_atl/optimized_trajectory_with_pose_inds"/>
 </launch>

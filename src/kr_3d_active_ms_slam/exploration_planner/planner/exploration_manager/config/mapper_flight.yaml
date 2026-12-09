@@ -1,20 +1,20 @@
 # Flight mapper config (setup/fcu_odom_mapping.launch): mapper_sunny.yaml with the
-# height raised from 2 m to 4 m for flying. Origin = take-off point, +Y = camera
+# height raised from 2 m to 4 m and x widened from +-8 m to +-15 m for flying. Origin = take-off point, +Y = camera
 # forward at take-off. Handheld runs keep mapper_sunny.yaml.
 # global mapper config
 global:
   # Room about 11 m wide. Origin near width centre, about 1 m from the end wall;
   # forward walks follow +Y. Y max raised 14 -> 30 m (2026-12-07): handheld
   # runs reached y = 21-24 m and left the map.
-  map_min_boundary_x: -8.0
+  map_min_boundary_x: -15.0
   map_min_boundary_y: -3.0
   map_min_boundary_z: -0.1
-  map_max_boundary_x: 8.0
+  map_max_boundary_x: 15.0
   map_max_boundary_y: 30.0
   map_max_boundary_z: 4.5
-  box_min_x: -8.0 # Used to bound the actual update range of the map
+  box_min_x: -15.0 # Used to bound the actual update range of the map
   box_min_y: -3.0
-  box_max_x: 8.0
+  box_max_x: 15.0
   box_max_y: 30.0
   box_max_z: 4.0
   resolution: 0.25 # resolution of the map (high impact on memory and computation usage

@@ -53,10 +53,10 @@ Limits:
 docker/run.sh   # then, inside the container:
 roslaunch setup/fcu_odom_mapping.launch fcu_url:=/dev/ttyACM0:115200   # gcs_url:=udp://@<laptop-ip>:14550 for QGC
 ```
-- `record:=true` (default) writes `setup/flight_runs/fcu_odom_mapping_*.bag`: odometry, MAVROS state, GPS, SLAM odometry and SLC candidates.
+- `record:=true` (default) writes `setup/flight_runs/fcu_odom_mapping_*.bag`: odometry, MAVROS state, GPS, SLAM odometry, and the SLC chain (cuboids, range-bearing, SLAM landmarks and trajectory, SLC candidates).
 - `camera_mount_rpy` and `camera_offset` describe the camera's mounting on the body.
 - Map box, from the take-off point (`config/mapper_flight.yaml`):
-  - x from −8 to 8 m
+  - x from −15 to 15 m (handheld: ±8 m)
   - y from −3 to 30 m, with +y the camera's forward direction at take-off
   - z up to 4 m (handheld `mapper_sunny.yaml` stops at 2 m)
 - `slc_floor_height:=10` keeps a 0–4 m flight on one SLC "floor". The default of 3.5 m would split the flight in two.
