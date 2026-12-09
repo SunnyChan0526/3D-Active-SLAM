@@ -196,6 +196,18 @@ Visualization Manager:
           Transport Hint: raw
           Unreliable: false
           Value: true
+        - Class: rviz/Image
+          Enabled: true
+          Image Topic: /camera/color/image_raw
+          Max Value: 1
+          Median window: 5
+          Min Value: 0
+          Name: rgb
+          Normalize Range: true
+          Queue Size: 2
+          Transport Hint: raw
+          Unreliable: false
+          Value: true
         - Class: rviz/Marker
           Enabled: true
           Marker Topic: /planning_vis/doors
@@ -1125,4 +1137,6 @@ Window Geometry:
   X: 144
   Y: 54
   depth:
+    collapsed: false
+  rgb:
     collapsed: false
