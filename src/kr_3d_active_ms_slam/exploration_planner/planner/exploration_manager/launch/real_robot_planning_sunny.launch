@@ -6,6 +6,21 @@
   <arg name="handheld_z_min" default="0.1"/>
   <arg name="handheld_z_max" default="0.4"/>
   <arg name="handheld_z_samples" default="3"/>
+  <!-- Defaults keep the planner isolated from any tracker (handheld / mapping tests).
+       setup/flight_ardupilot.launch overrides them to fly. -->
+  <arg name="planning_only" default="true"/>
+  <arg name="drift_compensation" default="$(arg handheld_auto)"/>
+  <arg name="waypoints_topic" default="/sunny_mapping_test/disabled_waypoints"/>
+  <arg name="tracker_topic" default="/sunny_mapping_test/disabled_tracker_cmd"/>
+  <arg name="srv_name" default="/sunny_mapping_test/disabled_tracker_service"/>
+  <arg name="line_tracker_topic" default="/sunny_mapping_test/disabled_line_tracker"/>
+  <arg name="service_transition_topic" default="/sunny_mapping_test/disabled_transition"/>
+  <arg name="max_vel" default="1.0"/>
+  <arg name="max_acc" default="2.0"/>
+  <!-- Raw VINS reports the D435i IMU optical frame (x right, y down, z forward), so the
+       planner's yaw (heading of body x) is 90 deg off on it. flight_ardupilot.launch
+       passes the body-frame (FLU) topic from kr_ardupilot_bridge/vins_body_odom.py. -->
+  <arg name="vio_odom_topic" default="/vins_estimator/odometry"/>
   <!-- Real D435i mapping test -->
   <arg name="mapper_config"
        default="$(find exploration_manager)/config/mapper_sunny.yaml"/>
@@ -15,7 +30,8 @@
 
   <include file="$(find exploration_manager)/launch/algorithm.xml">
   
-    <arg name="planning_only" value="true"/>
+    <arg name="planning_only" value="$(arg planning_only)"/>
+    <arg name="drift_compensation" value="$(arg drift_compensation)"/>
     <arg name="handheld_auto" value="$(arg handheld_auto)"/>
     <arg name="handheld_height_limit" value="$(arg handheld_height_limit)"/>
     <arg name="handheld_z_min" value="$(arg handheld_z_min)"/>
@@ -31,7 +47,7 @@
          value="/factor_graph_atl/quadrotor/high_freq_odom"/>
 
     <arg name="vio_odom_topic"
-         value="/vins_estimator/odometry"/>
+         value="$(arg vio_odom_topic)"/>
 
     <arg name="frame_id" value="world"/>
 
@@ -47,23 +63,18 @@
          value="/unused_mapping_cloud"/>
 
     <!-- Isolate test from real UAV commands -->
-    <arg name="waypoints_topic"
-         value="/sunny_mapping_test/disabled_waypoints"/>
+    <arg name="waypoints_topic" value="$(arg waypoints_topic)"/>
 
-    <arg name="tracker_topic"
-         value="/sunny_mapping_test/disabled_tracker_cmd"/>
+    <arg name="tracker_topic" value="$(arg tracker_topic)"/>
 
-    <arg name="srv_name"
-         value="/sunny_mapping_test/disabled_tracker_service"/>
+    <arg name="srv_name" value="$(arg srv_name)"/>
 
-    <arg name="line_tracker_topic"
-         value="/sunny_mapping_test/disabled_line_tracker"/>
+    <arg name="line_tracker_topic" value="$(arg line_tracker_topic)"/>
 
-    <arg name="service_transition_topic"
-         value="/sunny_mapping_test/disabled_transition"/>
+    <arg name="service_transition_topic" value="$(arg service_transition_topic)"/>
 
-    <arg name="max_vel" value="1.0"/>
-    <arg name="max_acc" value="2.0"/>
+    <arg name="max_vel" value="$(arg max_vel)"/>
+    <arg name="max_acc" value="$(arg max_acc)"/>
 
   </include>
 

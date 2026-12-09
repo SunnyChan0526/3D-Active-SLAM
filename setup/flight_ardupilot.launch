@@ -1,0 +1,114 @@
+<launch>
+  <!-- Drone-mode exploration on an ArduPilot vehicle (author's drone FSM, not handheld).
+
+       planner (exploration_node, planning_only=false)
+         -> PolyTracker goal -> trackers_manager (odom: VINS) -> position_cmd
+         -> kr_ardupilot_bridge -> MAVROS -> ArduPilot GUIDED
+       VINS odometry -> bridge -> /mavros/vision_pose/pose (EKF3 external nav)
+
+       Nothing here arms, takes off or changes flight mode. Procedure:
+         0. No GPS: set EKF origin and home after every boot (kr_ardupilot_bridge README,
+            "EKF origin and home"); home with current_gps:true, never the origin coordinates.
+         1. Pilot arms and takes off in LOITER/ALT_HOLD, then switches to GUIDED (ArduPilot holds).
+         2. rosservice call /$(arg mav_name)/tracker_services/hover              (trackers hold here)
+         3. rosservice call /$(arg mav_name)/tracker_services/start_exploration  (planner starts)
+         Pilot can switch out of GUIDED at any time; the bridge stops when vision or commands go stale.
+
+       Planner and tracker commands are in the VIO (VINS) frame: trajectories start at the VINS
+       position and SLAM-frame goals go through compensateDrift(). -->
+  <arg name="mav_name" default="quadrotor"/>
+  <arg name="fcu_url" default="/dev/ttyACM0:921600"/>
+  <arg name="gcs_url" default=""/>
+  <arg name="start_mavros" default="true"/>
+
+  <!-- Conservative first-flight limits. -->
+  <arg name="max_vel" default="0.5"/>
+  <arg name="max_acc" default="1.0"/>
+  <arg name="bridge_max_speed" default="0.6"/>
+  <arg name="geofence_min" default="[-3.0, -3.0, 0.2]"/>
+  <arg name="geofence_max" default="[3.0, 3.0, 1.5]"/>
+  <arg name="drift_compensation" default="true"/>
+
+  <!-- Perception / SLAM stack (same as the handheld runs). -->
+  <arg name="mapper_config" default="$(find exploration_manager)/config/mapper_sunny.yaml"/>
+  <arg name="start_camera" default="true"/>
+  <arg name="start_rviz" default="false"/>
+  <arg name="disable_ir_emitter" default="false"/>
+  <arg name="slc_cluster_distance" default="2.5"/>
+  <arg name="slc_cluster_min_samples" default="3"/>
+  <arg name="slc_max_key_pose_cluster_distance" default="4.0"/>
+  <arg name="slc_min_key_pose_to_landmark" default="1.0"/>
+  <arg name="slc_ig_weight" default="6.0"/>
+  <arg name="semantic_cpu_threads" default="1"/>
+  <arg name="semantic_cpu_nice" default="10"/>
+  <!-- VINS reports the D435i IMU optical frame (x right, y down, z forward; body_T_cam0 is
+       identity). vins_body_odom.py republishes it in the vehicle body frame (FLU) for
+       everything on the flight path: EKF3 (vision_pose), trackers, tracker_services and the
+       planner's VIO input. The SLAM side keeps the raw topics (active_slam_input converts).
+       camera_mount_rpy: camera relative to the body in rad, e.g. [0, 0.26, 0] = 15 deg down. -->
+  <arg name="vins_sensor_frame" default="optical"/>
+  <arg name="camera_mount_rpy" default="[0.0, 0.0, 0.0]"/>
+  <!-- High-rate VINS propagation for the trackers; optimized VINS pose for EKF3 and planner. -->
+  <arg name="tracker_odom_topic" default="/vins_estimator/imu_propagate_body"/>
+  <arg name="vision_odom_topic" default="/vins_estimator/odometry_body"/>
+
+  <node pkg="kr_ardupilot_bridge" type="vins_body_odom.py" name="vins_body_odom" output="screen">
+    <param name="sensor_frame" value="$(arg vins_sensor_frame)"/>
+    <rosparam param="mount_rpy" subst_value="true">$(arg camera_mount_rpy)</rosparam>
+    <remap from="~input" to="/vins_estimator/odometry"/>
+    <remap from="~output" to="/vins_estimator/odometry_body"/>
+  </node>
+  <node pkg="kr_ardupilot_bridge" type="vins_body_odom.py" name="vins_body_propagate" output="screen">
+    <param name="sensor_frame" value="$(arg vins_sensor_frame)"/>
+    <rosparam param="mount_rpy" subst_value="true">$(arg camera_mount_rpy)</rosparam>
+    <remap from="~input" to="/vins_estimator/imu_propagate"/>
+    <remap from="~output" to="/vins_estimator/imu_propagate_body"/>
+  </node>
+
+  <include file="$(dirname)/all_legacy_planning_only.launch">
+    <arg name="start_planner" value="false"/>
+    <arg name="start_rviz" value="$(arg start_rviz)"/>
+    <arg name="start_camera" value="$(arg start_camera)"/>
+    <arg name="handheld_auto" value="false"/>
+    <arg name="mapper_config" value="$(arg mapper_config)"/>
+    <arg name="disable_ir_emitter" value="$(arg disable_ir_emitter)"/>
+    <arg name="slc_cluster_distance" value="$(arg slc_cluster_distance)"/>
+    <arg name="slc_cluster_min_samples" value="$(arg slc_cluster_min_samples)"/>
+    <arg name="slc_max_key_pose_cluster_distance" value="$(arg slc_max_key_pose_cluster_distance)"/>
+    <arg name="slc_min_key_pose_to_landmark" value="$(arg slc_min_key_pose_to_landmark)"/>
+    <arg name="slc_ig_weight" value="$(arg slc_ig_weight)"/>
+    <arg name="semantic_cpu_threads" value="$(arg semantic_cpu_threads)"/>
+    <arg name="semantic_cpu_nice" value="$(arg semantic_cpu_nice)"/>
+  </include>
+
+  <!-- Planner in drone mode, wired to this vehicle's trackers. -->
+  <include file="$(find exploration_manager)/launch/real_robot_planning_sunny.launch">
+    <arg name="planning_only" value="false"/>
+    <arg name="handheld_auto" value="false"/>
+    <arg name="drift_compensation" value="$(arg drift_compensation)"/>
+    <arg name="vio_odom_topic" value="$(arg vision_odom_topic)"/>
+    <arg name="mapper_config" value="$(arg mapper_config)"/>
+    <arg name="waypoints_topic" value="/$(arg mav_name)/waypoints"/>
+    <arg name="tracker_topic" value="/$(arg mav_name)/trackers_manager/poly_tracker/PolyTracker/goal"/>
+    <arg name="srv_name" value="/$(arg mav_name)/tracker_services/poly_tracker"/>
+    <arg name="line_tracker_topic" value="/$(arg mav_name)/trackers_manager/line_tracker_min_jerk/LineTracker"/>
+    <arg name="service_transition_topic" value="/$(arg mav_name)/trackers_manager/transition"/>
+    <arg name="max_vel" value="$(arg max_vel)"/>
+    <arg name="max_acc" value="$(arg max_acc)"/>
+  </include>
+
+  <!-- trackers_manager + tracker_services + bridge + MAVROS -->
+  <include file="$(find kr_ardupilot_bridge)/launch/control.launch">
+    <arg name="mav_name" value="$(arg mav_name)"/>
+    <arg name="fcu_url" value="$(arg fcu_url)"/>
+    <arg name="gcs_url" value="$(arg gcs_url)"/>
+    <arg name="start_mavros" value="$(arg start_mavros)"/>
+    <arg name="tracker_odom_topic" value="$(arg tracker_odom_topic)"/>
+    <arg name="vision_odom_topic" value="$(arg vision_odom_topic)"/>
+    <arg name="max_vel" value="$(arg max_vel)"/>
+    <arg name="max_acc" value="$(arg max_acc)"/>
+    <arg name="bridge_max_speed" value="$(arg bridge_max_speed)"/>
+    <arg name="geofence_min" value="$(arg geofence_min)"/>
+    <arg name="geofence_max" value="$(arg geofence_max)"/>
+  </include>
+</launch>

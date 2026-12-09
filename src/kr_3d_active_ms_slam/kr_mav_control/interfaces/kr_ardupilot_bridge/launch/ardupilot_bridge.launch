@@ -1,0 +1,37 @@
+<launch>
+  <!-- MAVROS for ArduPilot plus the bridge. The pilot arms and switches to GUIDED on the RC;
+       nothing here arms or changes mode. -->
+  <arg name="fcu_url" default="/dev/ttyACM0:921600"/>   <!-- SITL: udp://127.0.0.1:14550@ -->
+  <arg name="gcs_url" default=""/>
+  <arg name="start_mavros" default="true"/>
+  <arg name="odom_topic" default="/vins_estimator/odometry"/>
+  <arg name="position_cmd_topic" default="/quadrotor/position_cmd"/>
+  <arg name="forward_vision" default="true"/>
+  <arg name="use_velocity" default="true"/>
+  <arg name="use_accel" default="false"/>
+  <arg name="max_speed" default="0.5"/>
+  <arg name="max_jump" default="1.0"/>
+  <!-- Geofence in the VINS world frame (start pose = origin, start heading = +Y, up = +Z). -->
+  <arg name="geofence_min" default="[-3.0, -3.0, 0.0]"/>
+  <arg name="geofence_max" default="[3.0, 3.0, 1.5]"/>
+
+  <include if="$(arg start_mavros)" file="$(find mavros)/launch/apm.launch">
+    <arg name="fcu_url" value="$(arg fcu_url)"/>
+    <arg name="gcs_url" value="$(arg gcs_url)"/>
+  </include>
+
+  <node pkg="kr_ardupilot_bridge" type="ardupilot_bridge.py" name="ardupilot_bridge" output="screen">
+    <remap from="~odom" to="$(arg odom_topic)"/>
+    <remap from="~position_cmd" to="$(arg position_cmd_topic)"/>
+    <remap from="mavros/vision_pose/pose" to="/mavros/vision_pose/pose"/>
+    <remap from="mavros/setpoint_raw/local" to="/mavros/setpoint_raw/local"/>
+    <remap from="mavros/state" to="/mavros/state"/>
+    <param name="forward_vision" value="$(arg forward_vision)"/>
+    <param name="use_velocity" value="$(arg use_velocity)"/>
+    <param name="use_accel" value="$(arg use_accel)"/>
+    <param name="max_speed" value="$(arg max_speed)"/>
+    <param name="max_jump" value="$(arg max_jump)"/>
+    <rosparam param="geofence_min" subst_value="true">$(arg geofence_min)</rosparam>
+    <rosparam param="geofence_max" subst_value="true">$(arg geofence_max)</rosparam>
+  </node>
+</launch>
