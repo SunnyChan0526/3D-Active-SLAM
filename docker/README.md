@@ -87,7 +87,7 @@ docker/run.sh                                         # 容器已經在跑時，
   ```
   `docker/run.sh` 在 Jetson 上會自動設 `ACTIVESLAM_YOLO_SERVER=127.0.0.1:8765`；伺服器沒開時 `detect.py` 自動退回 CPU。
   想強制用 CPU：`ACTIVESLAM_YOLO_SERVER= docker/run.sh ...`。
-- **三角錐（YOLOE，開放詞彙）**：COCO 的 YOLOv8x-seg 沒有三角錐類別，改用 YOLOE 分割模型。
+- **三角錐（YOLOE，開放詞彙）**：COCO 的 YOLOv8x-seg 沒有三角錐類別，改用 YOLOE 分割模型。完整部署與驗證步驟見 [docs/YOLOE_JETSON_STEPS.md](../docs/YOLOE_JETSON_STEPS.md)。
   1. 在筆電（有網路、裝新版 ultralytics 和 CLIP）把類別寫進模型，產生不需要 CLIP 的 `.pt`：
      ```bash
      pip install -U ultralytics "git+https://github.com/ultralytics/CLIP.git"
