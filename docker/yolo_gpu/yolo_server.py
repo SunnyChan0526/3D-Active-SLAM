@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""GPU YOLOv8-seg inference server for Jetson.
+"""GPU YOLO segmentation inference server for Jetson (YOLOv8-seg or YOLOE-seg).
 
 The main ActiveSLAM container is Ubuntu 20.04 (ROS Noetic), which cannot use
 JetPack 6's CUDA 12.6. This server runs in a JetPack 6 container instead and
@@ -10,6 +10,11 @@ Protocol (all integers little-endian uint32):
   response: json_len | json | n*mh*mw bytes uint8 masks
             json = {"names": {...}}                       for hello
             json = {"n", "mh", "mw", "cls", "conf", "ms"} for a frame
+
+YOLOE (open vocabulary): pass a model whose classes were fixed offline with
+scripts/make_yoloe_model.py; it loads like any YOLO model and needs no CLIP.
+--classes sets the vocabulary at start-up instead (needs the CLIP/MobileCLIP
+text encoder in this container, ~570 MB download on first use).
 """
 import argparse
 import json
@@ -37,6 +42,20 @@ def recv_exact(sock, n):
     return bytes(buf)
 
 
+def mask_tensor(masks):
+    """(N, H, W) mask tensor; ultralytics 8.0.x calls it .masks, newer versions .data."""
+    data = getattr(masks, "data", None)
+    return data if data is not None else masks.masks
+
+
+def set_vocabulary(model, names):
+    """Fix the classes of an open-vocabulary (YOLOE / YOLO-World) model."""
+    try:
+        model.set_classes(names, model.get_text_pe(names))  # YOLOE
+    except (AttributeError, TypeError):
+        model.set_classes(names)  # YOLO-World / older YOLOE API
+
+
 class Handler(socketserver.BaseRequestHandler):
     def handle(self):
         srv = self.server
@@ -56,7 +75,7 @@ class Handler(socketserver.BaseRequestHandler):
                     res = srv.model.predict(img, show=False, verbose=False,
                                             device=srv.device, half=srv.half)[0]
                 if len(res) and res.masks is not None:
-                    masks = (res.masks.masks > 0.5).to(torch.uint8).cpu().numpy()
+                    masks = (mask_tensor(res.masks) > 0.5).to(torch.uint8).cpu().numpy()
                     cls = res.boxes.cls.cpu().numpy().astype(int).tolist()
                     conf = res.boxes.conf.cpu().numpy().astype(float).tolist()
                 else:
@@ -84,12 +103,20 @@ def main():
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8765)
     ap.add_argument("--fp32", action="store_true", help="disable FP16")
+    ap.add_argument("--classes", default="",
+                    help="comma-separated vocabulary for an open-vocabulary model, "
+                         "e.g. 'chair,dining table,tv,traffic cone' (empty: use the model's own names)")
     args = ap.parse_args()
 
     cuda = torch.cuda.is_available()
     print(f"torch {torch.__version__}, CUDA available: {cuda}", flush=True)
     srv = Server((args.host, args.port), Handler)
     srv.model = YOLO(args.model)
+    classes = [c.strip() for c in args.classes.split(",") if c.strip()]
+    if classes:
+        set_vocabulary(srv.model, classes)
+    print(f"Model {args.model}: {len(srv.model.names)} classes "
+          f"{list(srv.model.names.values())[:8]}{' ...' if len(srv.model.names) > 8 else ''}", flush=True)
     srv.device = 0 if cuda else "cpu"
     srv.half = cuda and not args.fp32
     srv.lock = threading.Lock()

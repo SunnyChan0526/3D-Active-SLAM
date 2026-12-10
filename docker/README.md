@@ -87,4 +87,19 @@ docker/run.sh                                         # 容器已經在跑時，
   ```
   `docker/run.sh` 在 Jetson 上會自動設 `ACTIVESLAM_YOLO_SERVER=127.0.0.1:8765`；伺服器沒開時 `detect.py` 自動退回 CPU。
   想強制用 CPU：`ACTIVESLAM_YOLO_SERVER= docker/run.sh ...`。
+- **三角錐（YOLOE，開放詞彙）**：COCO 的 YOLOv8x-seg 沒有三角錐類別，改用 YOLOE 分割模型。
+  1. 在筆電（有網路、裝新版 ultralytics 和 CLIP）把類別寫進模型，產生不需要 CLIP 的 `.pt`：
+     ```bash
+     pip install -U ultralytics "git+https://github.com/ultralytics/CLIP.git"
+     python3 scripts/make_yoloe_model.py   # 預設 chair, dining table, tv, traffic cone → yoloe-11l-seg-activeslam.pt
+     ```
+     複製到 `src/kr_3d_active_ms_slam/semantic_detection/rgb_sem_segmentation/models/`。
+  2. Jetson 上重新 build GPU 伺服器（ultralytics 已升到 8.4.231），用新模型啟動：
+     ```bash
+     docker/yolo_gpu.sh build
+     ACTIVESLAM_YOLO_MODEL=yoloe-11l-seg-activeslam.pt docker/yolo_gpu.sh start
+     ```
+     `detect.py` 依類別名稱對應 label（traffic cone = 4），`process_cloud_node_real_robot_sunny.yaml` 的
+     `object_class_labels` 已含 4。沒設 `ACTIVESLAM_YOLO_MODEL` 時仍用 yolov8x-seg.pt，行為不變。
+  3. 伺服器沒開而退回 CPU 時，`detect.py` 用的是主容器裡的 yolov8x-seg（ultralytics 8.0.38），不會認三角錐。
 - 快速自我檢查：`docker/run.sh bash setup/docker_smoke_test.sh`

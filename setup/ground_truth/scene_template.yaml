@@ -34,7 +34,7 @@ tags:
   1: {x: -3.2, y: 2.0, z: 0.45, facing_yaw_deg: 0, size_m: 0.16}
 
 # Object centres (optional): for landmark position and object-to-object distance errors.
-# class: 1 chair, 2 dining table, 3 tv (same as object_class_labels)
+# class: 1 chair, 2 dining table, 3 tv, 4 traffic cone (same as object_class_labels)
 objects:
   chair_1: {class: 1, x: 1.0, y: 3.0}
   table_1: {class: 2, x: -1.5, y: 4.0}

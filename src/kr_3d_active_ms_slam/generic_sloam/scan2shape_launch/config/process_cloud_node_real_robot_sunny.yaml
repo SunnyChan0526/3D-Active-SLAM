@@ -1,8 +1,9 @@
 ground_class_label: 0 # the label corresponds to ground class
 car_class_label: 1 # the label corresponds to vehicle class
-# labels from detect.py that become landmarks: 1 chair, 2 dining table, 3 tv.
+# labels from detect.py that become landmarks: 1 chair, 2 dining table, 3 tv,
+# 4 traffic cone (YOLOE model only; with yolov8x-seg label 4 never occurs).
 # Upstream used only [1]; use [1] to reproduce the chair-only baseline.
-object_class_labels: [1, 2, 3]
+object_class_labels: [1, 2, 3, 4]
 tree_trunk_class_label: 8 # the label corresponds to tree class
 light_pole_class_label: 9 # the label corresponds to light pole class
 desired_acc_obj_pub_rate: 1 # in Hz

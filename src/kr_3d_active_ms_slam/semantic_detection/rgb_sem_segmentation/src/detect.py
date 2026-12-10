@@ -114,7 +114,9 @@ class sem_detection:
 
         self.pc_fields_ = self.make_fields()
 
-        self.cls = {"chair": 1, "dining table": 2, "tv": 3}
+        # Labels by class *name*. "traffic cone" is not a COCO class: it only appears
+        # with a YOLOE model on the GPU server (docker/yolo_gpu.sh, ACTIVESLAM_YOLO_MODEL).
+        self.cls = {"chair": 1, "dining table": 2, "tv": 3, "traffic cone": 4}
 
 
     def rgb_aligned_depth_odom_callback(self, rgb, aligned_depth, odom):
