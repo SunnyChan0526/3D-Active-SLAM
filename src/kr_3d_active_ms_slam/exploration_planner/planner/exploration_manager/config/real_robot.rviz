@@ -855,9 +855,9 @@ Visualization Manager:
               Color: 204; 51; 204
               Scale: 1
               Value: true
-            Value: true
-          Enabled: false
-          Keep: 100
+            Value: false
+          Enabled: true
+          Keep: 1
           Name: sloam_high_freq_odom
           Position Tolerance: 0.10000000149011612
           Queue Size: 1
@@ -870,10 +870,10 @@ Visualization Manager:
             Head Radius: 0.10000000149011612
             Shaft Length: 1
             Shaft Radius: 0.05000000074505806
-            Value: Arrow
+            Value: Axes
           Topic: /factor_graph_atl/quadrotor/high_freq_odom
           Unreliable: false
-          Value: false
+          Value: true
         - Class: rviz/MarkerArray
           Enabled: true
           Marker Topic: /factor_graph_atl/optimized_trajectory
