@@ -102,4 +102,14 @@ docker logs activeslam-yolo-gpu 2>&1 | grep -E 'Model|CUDA available|Warm-up|Lis
 
 YOLOE-11l 每幀約 0.30 s，YOLOv8x-seg 約 0.51 s。之前的 0.75 s / 1.7 s 是在另一台機器上量的，絕對值不能直接比，但 YOLOE 都比較快。
 
+**標註對照圖**（每 12 秒取一幀，共 22 幀；綠框 ≥ 0.25 會保留，黃框 0.10–0.25 會被濾掉）
+
+YOLOE-11l：
+
+![YOLOE-11l 預測試標註](images/yoloe_pretest_yoloe.jpg)
+
+YOLOv8x-seg（COCO）：圖中的 car、person、umbrella 等誤判不在 `detect.py` 的類別對照表（chair、dining table、tv、traffic cone）裡，不會變成路標。
+
+![YOLOv8x-seg 預測試標註](images/yoloe_pretest_yolov8x.jpg)
+
 晚上要另外在 Jetson 上接相機實測：遠處三角錐和塑膠凳的結果，在原始解析度下可能會比較好。
