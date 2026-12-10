@@ -11,6 +11,8 @@
        Needs EKF position = GPS lock (outdoors). GPS accuracy (~1 m) limits map quality.
        The origin (and the planner's map box around it) is the take-off point: nothing is
        published until the first arming, so the stack can be started anywhere.
+       The planner's automatic mode is switched on at arming (planner_enable_on_arm.py);
+       for the walking-direction line run setup/handheld_direction_guide.py in a terminal.
 
        roslaunch setup/fcu_odom_mapping.launch fcu_url:=/dev/ttyACM0:115200
        Bag (record:=true): setup/flight_runs/fcu_odom_mapping_*.bag -->
@@ -19,6 +21,9 @@
   <arg name="camera_mount_rpy" default="[0.0, 0.0, 0.0]"/>
   <arg name="camera_offset" default="[0.0, 0.0, 0.0]"/>
   <arg name="handheld_auto" default="true"/>
+  <!-- Turn the planner's automatic mode on at arming (off at disarm). Without it the
+       planner waits forever: call /exploration_node/handheld_enable by hand. -->
+  <arg name="auto_enable_planner" default="true"/>
   <arg name="start_rviz" default="false"/>
   <arg name="start_camera" default="true"/>
   <arg name="record" default="true"/>
@@ -40,6 +45,9 @@
     <remap from="~odometry" to="/vins_estimator/odometry"/>
     <remap from="~imu_propagate" to="/vins_estimator/imu_propagate"/>
   </node>
+
+  <node if="$(arg auto_enable_planner)" pkg="kr_ardupilot_bridge" type="planner_enable_on_arm.py"
+        name="planner_enable_on_arm" output="screen"/>
 
   <include file="$(dirname)/all_legacy_planning_only.launch">
     <arg name="start_vins" value="false"/>

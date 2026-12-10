@@ -60,6 +60,9 @@ roslaunch setup/fcu_odom_mapping.launch fcu_url:=/dev/ttyACM0:115200   # gcs_url
   - y from −3 to 30 m, with +y the camera's forward direction at take-off
   - z up to 4 m (handheld `mapper_sunny.yaml` stops at 2 m)
 - `slc_floor_height:=10` keeps a 0–4 m flight on one SLC "floor". The default of 3.5 m would split the flight in two.
+- The planner's automatic mode starts **at arming** and pauses at disarm (`scripts/planner_enable_on_arm.py`, `auto_enable_planner:=true` by default). It calls `/exploration_node/handheld_enable`, retrying until the planner accepts. Before 2026-12-10 nothing called it, so the planner never produced goals in flight.
+- The direction to the current goal (relative to the nose, with distance, turn and height) is not shown by the launch. Run it in a second terminal: `docker/run.sh`, then `python3 setup/handheld_direction_guide.py` after sourcing `setup/source_active_slam.bash`. The goal is also the orange arrow in RViz.
+- SITL check of the auto-enable on 2026-12-10, with the live D435i: no planner status before arming; at arming "已啟用" followed by routes within 2 s; "自動規劃已暫停" about 5 s after disarm.
 
 Smoke test on 2026-12-09, with SITL as the flight controller and the live D435i:
 - All 14 nodes started.
