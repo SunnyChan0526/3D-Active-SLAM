@@ -60,6 +60,10 @@ roslaunch setup/fcu_odom_mapping.launch fcu_url:=/dev/ttyACM0:115200   # gcs_url
   - y from −3 to 30 m, with +y the camera's forward direction at take-off
   - z up to 4 m (handheld `mapper_sunny.yaml` stops at 2 m)
 - `slc_floor_height:=10` keeps a 0–4 m flight on one SLC "floor". The default of 3.5 m would split the flight in two.
+- Planner goals stay in a flight height band, 1.5–3.0 m above the take-off point by default (`handheld_height_limit`, `handheld_z_min`, `handheld_z_max`, `handheld_z_samples`):
+  - An SLC goal is a past pose, and `loop_closure_submap_node` prefers the oldest one near the object cluster, often from the climb after take-off. On 2026-12-10, with no band, the guide asked for a 2.3 m descent to an SLC goal. With the band, SLC goals are clamped into it.
+  - Frontier viewpoints are sampled at `handheld_z_samples` heights in the band, instead of at the frontier's own height (at least 0.9 m).
+  - `handheld_height_limit:=false` restores the original behaviour.
 - The planner's automatic mode starts **at arming** and pauses at disarm (`scripts/planner_enable_on_arm.py`, `auto_enable_planner:=true` by default). It calls `/exploration_node/handheld_enable`, retrying until the planner accepts. Before 2026-12-10 nothing called it, so the planner never produced goals in flight.
 - The direction to the current goal (relative to the nose, with distance, turn and height) is not shown by the launch. Run it in a second terminal: `docker/run.sh`, then `python3 setup/handheld_direction_guide.py` after sourcing `setup/source_active_slam.bash`. The goal is also the orange arrow in RViz.
 - SITL check of the auto-enable on 2026-12-10, with the live D435i: no planner status before arming; at arming "已啟用" followed by routes within 2 s; "自動規劃已暫停" about 5 s after disarm.

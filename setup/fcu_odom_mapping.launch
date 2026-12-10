@@ -32,6 +32,16 @@
   <!-- SLC splits poses/landmarks into floors every slc_floor_height metres; 10 m keeps a
        0-4 m flight on one floor (default 3.5 m would split it in two). -->
   <arg name="slc_floor_height" default="10.0"/>
+  <!-- Flight height band for planner goals, metres above the take-off point.
+       An SLC goal is a past pose (key pose); the oldest nearby one is preferred, often
+       from the climb after take-off, so without a band the 2026-12-10 flight was asked
+       to descend 2.3 m to an SLC goal. With the band on, SLC key poses are clamped into
+       [z_min, z_max] and frontier viewpoints are sampled at z_samples heights in it.
+       Off: original UAV behaviour (viewpoints at frontier height, at least 0.9 m). -->
+  <arg name="handheld_height_limit" default="true"/>
+  <arg name="handheld_z_min" default="1.5"/>
+  <arg name="handheld_z_max" default="3.0"/>
+  <arg name="handheld_z_samples" default="3"/>
 
   <include file="$(find mavros)/launch/apm.launch">
     <arg name="fcu_url" value="$(arg fcu_url)"/>
@@ -56,6 +66,10 @@
     <arg name="handheld_auto" value="$(arg handheld_auto)"/>
     <arg name="mapper_config" value="$(arg mapper_config)"/>
     <arg name="slc_floor_height" value="$(arg slc_floor_height)"/>
+    <arg name="handheld_height_limit" value="$(arg handheld_height_limit)"/>
+    <arg name="handheld_z_min" value="$(arg handheld_z_min)"/>
+    <arg name="handheld_z_max" value="$(arg handheld_z_max)"/>
+    <arg name="handheld_z_samples" value="$(arg handheld_z_samples)"/>
   </include>
 
   <!-- docker/run.sh containers are removed on exit, so record into the mounted repo
