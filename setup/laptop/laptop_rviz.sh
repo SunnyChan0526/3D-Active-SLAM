@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Watch the drone's Active SLAM from a laptop (Ubuntu 20.04 + ROS Noetic) over Wi-Fi.
+# Ubuntu 22.04 or newer (no Noetic packages): use laptop_docker.sh with the same arguments.
 #
 # On the Jetson start the stack with setup/start_fcu_flight.sh (sets ROS_IP, no RViz);
 # it prints the Jetson IP. Then on the laptop:
@@ -19,7 +20,7 @@ while [[ $# -gt 0 ]]; do
     --port) port="$2"; shift 2 ;;
     --guide) mode=guide; shift ;;
     --check) mode=check; shift ;;
-    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
     *) jetson_ip="$1"; shift ;;
   esac
 done
@@ -79,7 +80,7 @@ case "$mode" in
     echo "(rates below the Jetson's mean Wi-Fi limits; planner goals appear only after arming)"
     ;;
   guide)
-    exec python3 "$here/handheld_direction_guide.py"
+    exec python3 "${ACTIVESLAM_GUIDE:-$here/handheld_direction_guide.py}"
     ;;
   rviz)
     exec rviz -d "$here/real_robot_laptop.rviz"
