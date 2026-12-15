@@ -68,6 +68,17 @@ roslaunch setup/fcu_odom_mapping.launch fcu_url:=/dev/ttyACM0:115200   # gcs_url
 - The direction to the current goal (relative to the nose, with distance, turn and height) is not shown by the launch. Run it in a second terminal: `docker/run.sh`, then `python3 setup/handheld_direction_guide.py` after sourcing `setup/source_active_slam.bash`. The goal is also the orange arrow in RViz.
 - SITL check of the auto-enable on 2026-12-10, with the live D435i: no planner status before arming; at arming "已啟用" followed by routes within 2 s; "自動規劃已暫停" about 5 s after disarm.
 
+#### Watching from a laptop (RViz off the Jetson)
+RViz on the Orin NX slows down as the map grows (1 fps late in the 2026-12-10 flight) and shares the CPU with SLAM. To watch from an Ubuntu 20.04 laptop with ROS Noetic on the same Wi-Fi or hotspot:
+
+1. Jetson, inside the container (`docker/run.sh`): `setup/start_fcu_flight.sh` (extra `roslaunch` args are passed on, e.g. `fcu_url:=...`). It sets `ROS_IP` to the Jetson's network address, starts `fcu_odom_mapping.launch` with `start_rviz:=false`, and prints the laptop command. `setup/start_fcu_flight.sh --guide` runs the direction guide with the same settings.
+2. Laptop, once: `scp -r jetson@<jetson-ip>:<repo>/setup/laptop ~/activeslam_laptop` and `sudo apt install ros-noetic-image-transport-plugins`.
+3. Laptop: `~/activeslam_laptop/laptop_rviz.sh <jetson-ip>` (RViz), `--guide` (direction guide), `--check` (connection and topic rates only), `--port N` if the master is not on 11311.
+
+Why `ROS_IP` matters: without it the Jetson's nodes advertise the hostname `yahboom`. The laptop then lists topics but receives no data; `laptop_rviz.sh` reports this case. The laptop config `setup/laptop/real_robot_laptop.rviz` is `real_robot.rviz` with the image panels on compressed transport and the growing segmentation cloud and two unused maps off; the Jetson-only `PolyhedronArray` plugin is removed.
+
+Tested on 2026-12-15 with SITL as the FC, no camera, and a separate Noetic container as the laptop: `--check` connected (`/mavros/state` 1.4 Hz, `occupancy_global` 4.3 Hz), the wrong-port case reported the master unreachable, the guide received the pose after arming, and RViz ran 40 s with the laptop config without errors. Not yet tried from a real laptop over Wi-Fi.
+
 Smoke test on 2026-12-09, with SITL as the flight controller and the live D435i:
 - All 14 nodes started.
 - `/vins_estimator/odometry` and `/vins_estimator/imu_propagate` ran at 30 Hz, with frame `world/world`, start position 0 and roll −89.9° (optical).
