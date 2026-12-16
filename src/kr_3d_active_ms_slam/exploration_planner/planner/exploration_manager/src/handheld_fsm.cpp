@@ -79,6 +79,8 @@ void msExplorationFSM::handheldVisualize(bool local_valid) {
 void msExplorationFSM::handheldStep() {
   if (!handheld_armed_) return;
   const ros::Time now = ros::Time::now();
+  const double since_tick = (now - handheld_prev_tick_).toSec();  // 0.01 s unless blocked
+  handheld_prev_tick_ = now;
   if (expl_manager_->ep_->closure_just_triggered_ &&
       (now - closure_trigger_time_).toSec() >= 60.0)
     expl_manager_->ep_->closure_just_triggered_ = false;
@@ -91,10 +93,23 @@ void msExplorationFSM::handheldStep() {
   };
   const double vio_age = (now - odom_time_).toSec();
   const double slam_age = (now - slam_odom_time_).toSec();
-  if (!fd_->have_odom_ || vio_age < 0 || vio_age > .5 || slam_age < 0 || slam_age > 1.0 ||
+  const bool too_old = vio_age > .5 || slam_age > 1.0;
+  // The node spins single-threaded. After a long callback (a planner call takes 0.2-0.9 s,
+  // map and frontier updates also block), this tick can run before the odometry that queued
+  // meanwhile. Pausing then dropped the goal right after every plan (12-16 flights: 25% and
+  // 49% of statuses were this pause). Skip one tick so the queued odometry is read first;
+  // odometry that is really missing still pauses on the next tick.
+  if (too_old && fd_->have_odom_ && since_tick > .1) {
+    ROS_INFO_THROTTLE(5.0, "[Handheld Auto] node was blocked %.2f s; reading queued odometry first (vio %.2f s, slam %.2f s old)",
+                      since_tick, vio_age, slam_age);
+    return;
+  }
+  if (!fd_->have_odom_ || vio_age < 0 || too_old || slam_age < 0 ||
       !fd_->vio_odom_pos_.allFinite() || !fd_->slam_odom_pos_.allFinite() ||
       !fd_->vio_odom_vel_.allFinite() || !std::isfinite(fd_->vio_odom_yaw_) ||
       fd_->vio_odom_vel_.norm() > 2.0) {
+    ROS_WARN_THROTTLE(2.0, "[Handheld Auto] pose check failed: have_odom %d vio %.2f s slam %.2f s speed %.2f m/s",
+                      fd_->have_odom_, vio_age, slam_age, fd_->vio_odom_vel_.norm());
     handheldStatus("定位不新鮮或移動異常，暫停規劃；不會假定已走完路線。");
     pause();
     return;
@@ -201,7 +216,7 @@ void msExplorationFSM::handheldStep() {
   handheld_last_plan_ = now;
   state_ = PLAN_BEHAVIOR;
   const int result = callExplorationPlanner();
-  ROS_INFO_STREAM("[Handheld Plan Result] " << result);
+  ROS_INFO_STREAM("[Handheld Plan Result] " << result << " in " << (ros::Time::now() - now).toSec() << " s");
   if (result == EXPL_RESULT::WAIT_PLAN) {
     if (!handheld_waiting_) handheld_wait_start_ = now;
     handheld_waiting_ = true;
