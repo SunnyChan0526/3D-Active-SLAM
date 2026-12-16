@@ -10,6 +10,8 @@ edge, retrying every second until the planner accepts. Nothing is sent to the FC
 Params:
   ~service          default /exploration_node/handheld_enable
   ~pause_on_disarm  default true: pause planning on landing, resume on the next arming
+  ~enable_at_start  default false: handheld test, turn the planner on at start and ignore
+                    arming (fcu_odom_as_vins.py then publishes without arming too)
 """
 import rospy
 from mavros_msgs.msg import State
@@ -22,9 +24,13 @@ class PlannerEnableOnArm(object):
         self.pause_on_disarm = rospy.get_param('~pause_on_disarm', True)
         self.armed = None      # last armed state seen
         self.wanted = None     # True/False: state still to be sent to the planner
-        rospy.Subscriber('/mavros/state', State, self.state_cb, queue_size=1)
+        if rospy.get_param('~enable_at_start', False):
+            self.wanted = True
+            rospy.loginfo('planner_enable_on_arm: handheld test, planner starts now (arming ignored)')
+        else:
+            rospy.Subscriber('/mavros/state', State, self.state_cb, queue_size=1)
+            rospy.loginfo('planner_enable_on_arm: planner starts when the vehicle arms')
         rospy.Timer(rospy.Duration(1.0), self.tick)
-        rospy.loginfo('planner_enable_on_arm: planner starts when the vehicle arms')
 
     def state_cb(self, msg):
         if not msg.connected or msg.armed == self.armed:

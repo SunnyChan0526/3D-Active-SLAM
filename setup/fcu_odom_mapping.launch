@@ -14,6 +14,10 @@
        The planner's automatic mode is switched on at arming (planner_enable_on_arm.py);
        for the walking-direction line run setup/handheld_direction_guide.py in a terminal.
 
+       handheld_test:=true (walking test, not for flight): origin = first pose after start
+       instead of the first arming, planner on at start instead of at arming, goal heights
+       0.8-1.8 m. Start it where the EKF has settled (GPS fix): the origin is latched once.
+
        roslaunch setup/fcu_odom_mapping.launch fcu_url:=/dev/ttyACM0:115200
        Bag (record:=true): setup/flight_runs/fcu_odom_mapping_*.bag -->
   <arg name="fcu_url" default="/dev/ttyACM0:115200"/>
@@ -21,6 +25,8 @@
   <arg name="camera_mount_rpy" default="[0.0, 0.0, 0.0]"/>
   <arg name="camera_offset" default="[0.0, 0.0, 0.0]"/>
   <arg name="handheld_auto" default="true"/>
+  <!-- Walking test without arming: see the header. Off for flight. -->
+  <arg name="handheld_test" default="false"/>
   <!-- Turn the planner's automatic mode on at arming (off at disarm). Without it the
        planner waits forever: call /exploration_node/handheld_enable by hand. -->
   <arg name="auto_enable_planner" default="true"/>
@@ -39,8 +45,8 @@
        [z_min, z_max] and frontier viewpoints are sampled at z_samples heights in it.
        Off: original UAV behaviour (viewpoints at frontier height, at least 0.9 m). -->
   <arg name="handheld_height_limit" default="true"/>
-  <arg name="handheld_z_min" default="1.5"/>
-  <arg name="handheld_z_max" default="3.0"/>
+  <arg name="handheld_z_min" default="$(eval 0.8 if arg('handheld_test') else 1.5)"/>
+  <arg name="handheld_z_max" default="$(eval 1.8 if arg('handheld_test') else 3.0)"/>
   <arg name="handheld_z_samples" default="3"/>
 
   <include file="$(find mavros)/launch/apm.launch">
@@ -51,13 +57,16 @@
   <node pkg="kr_ardupilot_bridge" type="fcu_odom_as_vins.py" name="fcu_odom_as_vins" output="screen">
     <rosparam param="camera_mount_rpy" subst_value="true">$(arg camera_mount_rpy)</rosparam>
     <rosparam param="camera_offset" subst_value="true">$(arg camera_offset)</rosparam>
+    <param name="origin_on_arm" value="$(eval not arg('handheld_test'))"/>
     <remap from="~input" to="/mavros/local_position/odom"/>
     <remap from="~odometry" to="/vins_estimator/odometry"/>
     <remap from="~imu_propagate" to="/vins_estimator/imu_propagate"/>
   </node>
 
   <node if="$(arg auto_enable_planner)" pkg="kr_ardupilot_bridge" type="planner_enable_on_arm.py"
-        name="planner_enable_on_arm" output="screen"/>
+        name="planner_enable_on_arm" output="screen">
+    <param name="enable_at_start" value="$(arg handheld_test)"/>
+  </node>
 
   <include file="$(dirname)/all_legacy_planning_only.launch">
     <arg name="start_vins" value="false"/>

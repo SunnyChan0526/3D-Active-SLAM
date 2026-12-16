@@ -71,7 +71,7 @@ roslaunch setup/fcu_odom_mapping.launch fcu_url:=/dev/ttyACM0:115200   # gcs_url
 #### Watching from a laptop (RViz off the Jetson)
 RViz on the Orin NX slows down as the map grows (1 fps late in the 2026-12-10 flight) and shares the CPU with SLAM. To watch from an Ubuntu 20.04 laptop with ROS Noetic on the same Wi-Fi or hotspot:
 
-1. Jetson, inside the container (`docker/run.sh`): `setup/start_fcu_flight.sh` (extra `roslaunch` args are passed on, e.g. `fcu_url:=...`). It sets `ROS_IP` to the Jetson's network address, starts `fcu_odom_mapping.launch` with `start_rviz:=false`, and prints the laptop command. `setup/start_fcu_flight.sh --guide` runs the direction guide with the same settings.
+1. Jetson, inside the container (`docker/run.sh`): `setup/start_fcu_flight.sh` (extra `roslaunch` args are passed on, e.g. `fcu_url:=...`). It sets `ROS_IP` to the Jetson's network address, starts `fcu_odom_mapping.launch` with `start_rviz:=false`, and prints the laptop command. `setup/start_fcu_flight.sh --guide` runs the direction guide with the same settings. `setup/start_fcu_flight.sh --handheld` (= `handheld_test:=true`) is a walking test without arming: origin at the first pose after start, planner on at start, goal heights 0.8-1.8 m. Start it only once the GPS is steady; on 2026-12-16 a site between buildings jumped about 25 m in 30 s with 12 satellites and eph 0.8 m, which put the pose outside the map box.
 2. Laptop, once: `scp -r jetson@<jetson-ip>:<repo>/setup/laptop ~/activeslam_laptop` and `sudo apt install ros-noetic-image-transport-plugins`.
 3. Laptop: `~/activeslam_laptop/laptop_rviz.sh <jetson-ip>` (RViz), `--guide` (direction guide), `--check` (connection and topic rates only), `--port N` if the master is not on 11311.
 

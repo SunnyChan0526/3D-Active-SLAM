@@ -3,6 +3,8 @@
 # Run inside the container (docker/run.sh):
 #   setup/start_fcu_flight.sh [roslaunch args...]   e.g. start_rviz:=true record:=false
 #   setup/start_fcu_flight.sh --guide               direction guide (second terminal)
+#   setup/start_fcu_flight.sh --handheld            walking test: pose, map and planner
+#                                                   without arming (handheld_test:=true)
 # Options: --ip A.B.C.D (Jetson address the laptop reaches; default: the Wi-Fi/default
 #          route address), --port N (ROS master port, default 11311).
 #
@@ -19,7 +21,8 @@ while [[ $# -gt 0 ]]; do
     --ip) ip="$2"; shift 2 ;;
     --port) port="$2"; shift 2 ;;
     --guide) guide=true; shift ;;
-    -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
+    --handheld) args+=(handheld_test:=true); shift ;;
+    -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
     *) args+=("$1"); shift ;;
   esac
 done
