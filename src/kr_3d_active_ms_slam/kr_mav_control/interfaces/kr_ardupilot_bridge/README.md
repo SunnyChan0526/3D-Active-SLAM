@@ -60,7 +60,7 @@ roslaunch setup/fcu_odom_mapping.launch fcu_url:=/dev/ttyACM0:115200   # gcs_url
   - y from −3 to 30 m, with +y the camera's forward direction at take-off
   - z up to 4 m (handheld `mapper_sunny.yaml` stops at 2 m)
 - `slc_floor_height:=10` keeps a 0–4 m flight on one SLC "floor". The default of 3.5 m would split the flight in two.
-- Planner goals stay in a flight height band, 1.5–3.0 m above the take-off point by default (`handheld_height_limit`, `handheld_z_min`, `handheld_z_max`, `handheld_z_samples`):
+- Planner goals stay in a flight height band, 0.8–2.0 m above the take-off point by default (1.5–3.0 m until 2026-12-16; the 2026-12-10 flight had a median height of 0.7 m) (`handheld_height_limit`, `handheld_z_min`, `handheld_z_max`, `handheld_z_samples`):
   - An SLC goal is a past pose, and `loop_closure_submap_node` prefers the oldest one near the object cluster, often from the climb after take-off. On 2026-12-10, with no band, the guide asked for a 2.3 m descent to an SLC goal. With the band, SLC goals are clamped into it.
   - Frontier viewpoints are sampled at `handheld_z_samples` heights in the band, instead of at the frontier's own height (at least 0.9 m).
   - `handheld_height_limit:=false` restores the original behaviour.
