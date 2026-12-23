@@ -28,6 +28,14 @@ done
 
 [[ -f /opt/ros/noetic/setup.bash ]] || { echo "ROS Noetic not found: sudo apt install ros-noetic-desktop"; exit 1; }
 source /opt/ros/noetic/setup.bash
+# RViz draws landmarks with package://sloam/resource/chair.stl. Only /opt/ros is sourced here,
+# so point ROS at the sloam package in this repo (after the source, which resets the path).
+sloam_dir="${ACTIVESLAM_SLOAM_DIR:-$here/../../src/kr_3d_active_ms_slam/generic_sloam/sloam}"
+if [[ -f "$sloam_dir/package.xml" ]]; then
+  export ROS_PACKAGE_PATH="$(cd "$sloam_dir" && pwd):$ROS_PACKAGE_PATH"
+else
+  echo "sloam package not found at $sloam_dir: chair models will not show (run from the repo clone)."
+fi
 
 # This laptop's address on the route to the Jetson: the Jetson sends data back to it.
 laptop_ip="$(python3 -c 'import socket,sys; s=socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.connect((sys.argv[1], 9)); print(s.getsockname()[0])' "$jetson_ip" 2>/dev/null || true)"

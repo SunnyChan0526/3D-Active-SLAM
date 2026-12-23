@@ -37,12 +37,16 @@ if ! docker container inspect "$name" >/dev/null 2>&1; then
   fi
   # The guide may be a symlink into the repo; mount its target so it works in the container.
   guide="$(readlink -f "$here/handheld_direction_guide.py")"
+  # The chair mesh RViz uses for landmarks (package://sloam/...).
+  sloam="$(readlink -f "$here/../../src/kr_3d_active_ms_slam/generic_sloam/sloam")"
   echo "Creating container $name from $image (first run only)..."
   create() {
     docker run -d --name "$name" --network host --ipc host \
       -e DISPLAY -e QT_X11_NO_MITSHM=1 -e ACTIVESLAM_GUIDE=/opt/activeslam/handheld_direction_guide.py \
+      -e ACTIVESLAM_SLOAM_DIR=/opt/activeslam/sloam \
       -v /tmp/.X11-unix:/tmp/.X11-unix:ro \
       -v "$here":/laptop:ro -v "$guide":/opt/activeslam/handheld_direction_guide.py:ro \
+      -v "$sloam/package.xml":/opt/activeslam/sloam/package.xml:ro -v "$sloam/resource":/opt/activeslam/sloam/resource:ro \
       "$@" "$image" sleep infinity >/dev/null
   }
   if ! create "${gpu[@]}"; then
