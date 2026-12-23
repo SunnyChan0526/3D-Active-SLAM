@@ -33,8 +33,9 @@ inline bool handheldGlobalRefresh(double frontier_change, std::size_t completed,
       (frontier_change >= 0.15 && initial > 0 &&
        static_cast<double>(completed) / initial >= 0.10);
 }
-inline bool handheldReached(double distance, double yaw_error) {
+// yaw_tolerance: 0.2 rad (11 deg) by default; flights use fsm/handheld_reach_yaw.
+inline bool handheldReached(double distance, double yaw_error, double yaw_tolerance = 0.2) {
   return std::isfinite(distance) && std::isfinite(yaw_error) &&
-      distance <= 0.5 && std::abs(yaw_error) <= 0.2;
+      distance <= 0.5 && std::abs(yaw_error) <= yaw_tolerance;
 }
 }

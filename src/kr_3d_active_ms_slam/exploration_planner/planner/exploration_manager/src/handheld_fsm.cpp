@@ -191,7 +191,7 @@ void msExplorationFSM::handheldStep() {
       handheldCancelClosure();
       handheld_closure_wait_ = false;
       handheldStatus("已離開語意迴環位置，停止本次量測等待。");
-    } else if (!closure && handheldReached(distance, yaw_error)) {
+    } else if (!closure && handheldReached(distance, yaw_error, handheld_reach_yaw_)) {
       if (handheld_observation_since_.isZero()) handheld_observation_since_ = now;
       if ((now - handheld_observation_since_).toSec() < 1.0) return;
       expl_manager_->confirmHandheldObservation(handheld_goal_token_, false);

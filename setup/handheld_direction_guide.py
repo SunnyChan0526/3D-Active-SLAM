@@ -28,7 +28,7 @@ ODOM = '/factor_graph_atl/quadrotor/high_freq_odom'
 GOAL = '/planning_vis/handheld_goal'
 REACH_DIST = 0.5
 reach_dz = 0.0  # planner's fsm/handheld_reach_dz, read at start (0: 3D distance rule)
-REACH_YAW = math.degrees(0.2)
+REACH_YAW = math.degrees(0.2)  # planner fsm/handheld_reach_yaw (rad), read at start
 
 pose = None   # (x, y, z, yaw, wall time)
 slc_measuring = False  # handheld_fsm reports an SLC measurement in progress
@@ -134,9 +134,10 @@ except OSError:
 
 
 def main():
-    global reach_dz
+    global reach_dz, REACH_YAW
     rospy.init_node('handheld_direction_guide', anonymous=True, disable_signals=True)
     reach_dz = float(rospy.get_param('/exploration_node/fsm/handheld_reach_dz', 0.0))
+    REACH_YAW = math.degrees(float(rospy.get_param('/exploration_node/fsm/handheld_reach_yaw', 0.2)))
     rospy.Subscriber(ODOM, Odometry, on_odom, queue_size=1)
     rospy.Subscriber(GOAL, Marker, on_goal, queue_size=1)
     rospy.Subscriber(STATUS, String, on_status, queue_size=1)

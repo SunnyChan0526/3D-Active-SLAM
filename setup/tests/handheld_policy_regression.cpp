@@ -29,6 +29,8 @@ int main() {
   assert(handheldReached(.49, .19));
   assert(!handheldReached(.51, 0));
   assert(!handheldReached(.1, .21));
+  assert(handheldReached(.1, .5, .52));
+  assert(!handheldReached(.1, .53, .52));
   assert(!handheldReached(std::numeric_limits<double>::quiet_NaN(), 0));
   assert(!handheldReached(.1, std::numeric_limits<double>::quiet_NaN()));
   std::cout << "Handheld feedback policy regression passed" << std::endl;

@@ -44,4 +44,5 @@
     <arg name="slc_cluster_distance" value="6.0"/>
   </include>
   <param name="/exploration_node/fsm/handheld_reach_dz" value="100"/>
+  <param name="/exploration_node/fsm/handheld_reach_yaw" value="0.52"/>
 </launch>

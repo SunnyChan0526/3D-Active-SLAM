@@ -74,6 +74,9 @@ private:
   // > 0: a goal counts as reached when the horizontal distance is within 0.5 m and the height
   // difference within this (m); 0: 3D distance within 0.5 m (original rule).
   double handheld_reach_dz_ = 0.0;
+  // Heading error (rad) accepted for "reached"; 0.2 by default. A drone flown by hand took
+  // 20-33 s to hold the heading within 0.2 rad (2026-12-23), so flights use more.
+  double handheld_reach_yaw_ = 0.2;
   ros::Time handheld_prev_tick_;  // start of the previous handheldStep, to see if the node was blocked
   ros::Time handheld_observation_since_;
   Vector3d handheld_plan_pos_ = Vector3d::Zero(), handheld_goal_ = Vector3d::Zero();

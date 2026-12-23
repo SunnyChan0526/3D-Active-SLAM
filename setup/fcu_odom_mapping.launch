@@ -68,6 +68,12 @@
        1.5 = tolerate drift only; 0 = original rule (3D distance within 0.5 m). -->
   <arg name="reach_height_tolerance" default="100"/>
   <param name="/exploration_node/fsm/handheld_reach_dz" value="$(arg reach_height_tolerance)"/>
+  <!-- Heading error (rad) accepted for "reached"; handheld default 0.2 (11 deg). On 2026-12-23
+       14:46 the two goals reached took 20 and 33 s after arriving just to hold the heading within
+       11 deg with the sticks. 0.52 (30 deg) keeps the goal direction inside the D435i colour view
+       (about +-35 deg). The guide reads this too. -->
+  <arg name="reach_yaw_tolerance" default="0.52"/>
+  <param name="/exploration_node/fsm/handheld_reach_yaw" value="$(arg reach_yaw_tolerance)"/>
 
   <include file="$(find mavros)/launch/apm.launch">
     <arg name="fcu_url" value="$(arg fcu_url)"/>

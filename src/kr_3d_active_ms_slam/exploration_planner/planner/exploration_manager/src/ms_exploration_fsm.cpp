@@ -31,6 +31,7 @@ namespace ms_planner
     nh.param("fsm/planning_only", planning_only_, false);
     nh.param("fsm/handheld_auto", handheld_auto_, false);
     nh.param("fsm/handheld_reach_dz", handheld_reach_dz_, 0.0);
+    nh.param("fsm/handheld_reach_yaw", handheld_reach_yaw_, 0.2);
     if (handheld_auto_ && !planning_only_)
       throw std::runtime_error("Handheld auto requires planning_only=true");
     if (handheld_auto_) {
