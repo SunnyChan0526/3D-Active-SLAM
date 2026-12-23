@@ -104,7 +104,10 @@ void msExplorationFSM::handheldStep() {
                       since_tick, vio_age, slam_age);
     return;
   }
-  if (!fd_->have_odom_ || vio_age < 0 || too_old || slam_age < 0 ||
+  // FCU odometry is stamped with FCU time mapped to this clock, which can run up to ~0.11 s
+  // ahead (12-16, 12-22 bags). Rejecting any future stamp paused 32% of the 12-22 statuses.
+  const bool from_future = vio_age < -.2 || slam_age < -.2;
+  if (!fd_->have_odom_ || from_future || too_old ||
       !fd_->vio_odom_pos_.allFinite() || !fd_->slam_odom_pos_.allFinite() ||
       !fd_->vio_odom_vel_.allFinite() || !std::isfinite(fd_->vio_odom_yaw_) ||
       fd_->vio_odom_vel_.norm() > 2.0) {
