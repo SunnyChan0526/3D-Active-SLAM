@@ -111,6 +111,12 @@
        Planner goal and status: share of time with a goal and goals reached (stage 1).
        GPS: EKF-fused fix, GPS velocity and satellites next to the raw fix, to find GPS
        jumps in flight (raw vs fused position, raw steps vs velocity). -->
+  <!-- Also record the camera (compressed) so a whole flight can be replayed offline through
+       mapping, detection, SLAM and the planner: about 4 MB/s, 2.5 GB per 10 min, written on the
+       Jetson only (no Wi-Fi). The mapper uses /camera/depth/image_rect_raw; detection uses color
+       and the depth registered from it. record_images:=false for the old, small bags. -->
+  <arg name="record_images" default="true"/>
+  <arg name="image_topics" value="$(eval '/camera/color/image_raw/compressed /camera/color/camera_info /camera/depth/image_rect_raw/compressedDepth /camera/depth/camera_info /tf_static' if arg('record_images') else '')"/>
   <node if="$(arg record)" pkg="rosbag" type="record" name="fcu_odom_record" output="log"
         args="-o $(arg bag_dir)/fcu_odom_mapping
               /vins_estimator/odometry /mavros/local_position/odom /mavros/state
@@ -121,5 +127,5 @@
               /factor_graph_atl/optimized_trajectory_with_pose_inds
               /planning_vis/handheld_goal /exploration_node/handheld_status
               /mavros/global_position/global /mavros/global_position/raw/gps_vel
-              /mavros/global_position/raw/satellites"/>
+              /mavros/global_position/raw/satellites $(arg image_topics)"/>
 </launch>
