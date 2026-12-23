@@ -6,11 +6,18 @@ current orange target is. Uses the same pose and heading the planner uses to
 decide "reached": SLAM odometry (body x axis = camera forward) and the goal
 marker on /planning_vis/handheld_goal (world frame, SLAM coordinates).
 Reached = within 0.5 m and heading within ~11 deg, held for 1 s.
+
+A ROS node does not re-register when the master restarts (the flight stack was restarted
+after a camera stall on 2026-12-22 and the laptop guide then showed "waiting for pose" for
+the whole flight). This guide checks every 3 s that the master still knows it and restarts
+itself when it does not.
 """
 import math
+import os
 import sys
 import time
 
+import rosgraph
 import rospy
 from nav_msgs.msg import Odometry
 from std_msgs.msg import String
@@ -76,7 +83,7 @@ def direction_text(rel):
 
 def render():
     if pose is None or time.monotonic() - pose[4] > 1.0:
-        return '\033[90m【方向】等待定位…\033[0m'
+        return '\033[90m【方向】等待定位…（飛行模式要解鎖後才有定位）\033[0m'
     if goal is None:
         return '\033[90m【方向】目前沒有目標（規劃中或已到達）\033[0m'
     x, y, z, yaw, _ = pose
@@ -126,8 +133,25 @@ def main():
     rospy.Subscriber(ODOM, Odometry, on_odom, queue_size=1)
     rospy.Subscriber(GOAL, Marker, on_goal, queue_size=1)
     rospy.Subscriber(STATUS, String, on_status, queue_size=1)
-    last, drawn = None, 0.0
+    last, drawn, checked = None, 0.0, time.monotonic()
+    master = rosgraph.Master(rospy.get_name())
     while not rospy.is_shutdown():
+        if time.monotonic() - checked > 3.0:
+            checked = time.monotonic()
+            try:
+                master.lookupNode(rospy.get_name())
+            except Exception:  # master gone, or a new master that has never heard of us
+                out.write('\r\033[K\033[33m【方向】Jetson 的 ROS master 重開了，重新連線…\033[0m')
+                out.flush()
+                while True:
+                    try:
+                        master.getPid()
+                        break
+                    except Exception:
+                        time.sleep(1.0)
+                out.write('\n')
+                out.flush()
+                os.execv(sys.executable, [sys.executable] + sys.argv)
         line = render()
         # Redraw at least every second: other processes print into this terminal.
         if line != last or time.monotonic() - drawn > 1.0:
