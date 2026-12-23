@@ -3,7 +3,7 @@
 > 建立：2026-12-16（分支 `claude/fcu-odom-flight`）
 > 每個階段列出「要驗證什麼」、「進下一階段前至少要達成的條件」，以及「退回上一階段的條件」。
 > 數字是建議值，第一次跑完各階段後依實際資料調整，調整時在這裡記下原因。
-> 搭配：[FCU_ODOM_FLIGHT_TEST_REPORT_20261210.md](FCU_ODOM_FLIGHT_TEST_REPORT_20261210.md)（目前最新的飛行報告）、`kr_ardupilot_bridge/README.md` 的「Open items before autonomous flight」。
+> 搭配：[FCU_ODOM_FLIGHT_TEST_REPORT_20261223.md](FCU_ODOM_FLIGHT_TEST_REPORT_20261223.md)（目前最新的飛行報告）、`kr_ardupilot_bridge/README.md` 的「Open items before autonomous flight」。
 
 ## 總覽
 
@@ -165,3 +165,4 @@
 | 2026-12-16 | 1 | 第一趟（17:09）10.7 分鐘：地圖內 93%、GPS 無跳動、4 個 landmark；規劃器 25% 狀態「定位不新鮮」，有目標 9%；第 587 秒 RTL | [FCU_ODOM_FLIGHT_TEST_REPORT_20261216.md](FCU_ODOM_FLIGHT_TEST_REPORT_20261216.md) |
 | 2026-12-16 | 1 | 第二趟（17:31）7.3 分鐘：飛在 3.4 m、地圖內 92%、GPS 無跳動、0 個 landmark；「定位不新鮮」49%，有目標 4%；第 562 秒 RTL | 同上 |
 | 2026-12-22 | 1 | 16:36 相機 USB 斷流（地面），重開；16:43 短飛 1.9 分鐘；17:06 飛 8.1 分鐘：地圖內 99%、有目標 95%、10 個目標到達 6 個（多數超過 30 秒）；起飛前 GPS 不合格，一張椅子變成 4 個 landmark → 合併距離改 3.0 m；方向提示與機頭一致 | — |
+| 2026-12-23 | 1 | 12:41（GPS 不合格）4 張椅子 = 4 個 landmark，氣壓計高度漂到 +2.4 m → GPS 飛行忽略高度；14:46 規劃器卡住 51 秒 → 邊界計算改獨立執行緒；16:08 飛 8.5 分鐘：有目標 89%、17 個目標到達 7 個（30 秒內 3 個）、8 個 landmark（1 重影、2 個帳篷誤判）、SLC 權重太低沒出現紫色目標、第 713 秒 RTL | [FCU_ODOM_FLIGHT_TEST_REPORT_20261223.md](FCU_ODOM_FLIGHT_TEST_REPORT_20261223.md) |
