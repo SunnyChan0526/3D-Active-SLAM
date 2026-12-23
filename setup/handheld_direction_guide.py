@@ -27,6 +27,7 @@ STATUS = '/exploration_node/handheld_status'
 ODOM = '/factor_graph_atl/quadrotor/high_freq_odom'
 GOAL = '/planning_vis/handheld_goal'
 REACH_DIST = 0.5
+reach_dz = 0.0  # planner's fsm/handheld_reach_dz, read at start (0: 3D distance rule)
 REACH_YAW = math.degrees(0.2)
 
 pose = None   # (x, y, z, yaw, wall time)
@@ -93,15 +94,19 @@ def render():
 
 
 def render_target(x, y, z, yaw, gx, gy, gz, gyaw, is_slc):
-    if is_slc and slc_measuring and math.sqrt((gx - x) ** 2 + (gy - y) ** 2 + (gz - z) ** 2) <= 1.5:
+    ignore_dz = reach_dz > 0 and abs(gz - z) <= reach_dz
+    near = math.hypot(gx - x, gy - y) if ignore_dz else math.sqrt((gx - x) ** 2 + (gy - y) ** 2 + (gz - z) ** 2)
+    if is_slc and slc_measuring and near <= 1.5:
         return '\033[1;95m【方向】SLC 量測中：原地慢慢轉一整圈（相機離點 1.5 m 內都算），等結果\033[0m'
     dist = math.hypot(gx - x, gy - y)
     dz = gz - z
     # The planner's reached test is the 3D distance (handheld_fsm.cpp), so a
     # target 1 m above you is not "reached" even when standing under it.
     dist3 = math.sqrt(dist * dist + dz * dz)
+    if reach_dz > 0 and abs(dz) <= reach_dz:
+        dist3 = dist  # same rule as the planner: height error within the tolerance is ignored
     height = ''
-    if abs(dz) > 0.15:
+    if abs(dz) > 0.15 and not ignore_dz:
         height = '，相機{} {:.1f} m'.format('抬高' if dz > 0 else '放低', abs(dz))
     if dist3 > REACH_DIST and abs(dz) > 0.15 and dist <= REACH_DIST:
         return '\033[1;93m【方向】位置對了，但高度差 {:.1f} m：相機{} {:.1f} m\033[0m'.format(
@@ -129,7 +134,9 @@ except OSError:
 
 
 def main():
+    global reach_dz
     rospy.init_node('handheld_direction_guide', anonymous=True, disable_signals=True)
+    reach_dz = float(rospy.get_param('/exploration_node/fsm/handheld_reach_dz', 0.0))
     rospy.Subscriber(ODOM, Odometry, on_odom, queue_size=1)
     rospy.Subscriber(GOAL, Marker, on_goal, queue_size=1)
     rospy.Subscriber(STATUS, String, on_status, queue_size=1)
