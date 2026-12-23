@@ -69,6 +69,9 @@ private:
   std::atomic<std::uint64_t> handheld_closure_result_{0};
   size_t handheld_closure_request_ = 0;
   ros::Time handheld_last_plan_, handheld_wait_start_, handheld_closure_start_, slam_odom_time_;
+  // > 0: a goal counts as reached when the horizontal distance is within 0.5 m and the height
+  // difference within this (m); 0: 3D distance within 0.5 m (original rule).
+  double handheld_reach_dz_ = 0.0;
   ros::Time handheld_prev_tick_;  // start of the previous handheldStep, to see if the node was blocked
   ros::Time handheld_observation_since_;
   Vector3d handheld_plan_pos_ = Vector3d::Zero(), handheld_goal_ = Vector3d::Zero();

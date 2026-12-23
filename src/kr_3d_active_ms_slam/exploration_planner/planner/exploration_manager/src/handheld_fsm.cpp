@@ -148,7 +148,12 @@ void msExplorationFSM::handheldStep() {
     handheldStatus("真實語意迴環量測成功，重新評估探索路線。");
   }
   if (handheld_has_goal_) {
-    const double distance = (fd_->slam_odom_pos_ - handheld_goal_).norm();
+    // In GPS flights the FCU height (barometer) drifts 1-2.4 m in a few minutes (2026-12-23: the
+    // guide asked to descend 2.2 m while the drone sat on the ground). With handheld_reach_dz
+    // set, a height error within it is ignored, so only the horizontal distance counts.
+    const Eigen::Vector3d offset = fd_->slam_odom_pos_ - handheld_goal_;
+    const double distance = handheld_reach_dz_ > 0 && std::abs(offset.z()) <= handheld_reach_dz_
+        ? offset.head<2>().norm() : offset.norm();
     const double yaw_error = range(fd_->slam_odom_yaw_ - handheld_goal_yaw_);
     const bool closure = handheld_goal_token_.first.find("clo") == 0;
     // Start the SLC measurement within 0.5 m, but keep it running until the
