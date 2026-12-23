@@ -60,7 +60,20 @@ namespace ms_planner
     
     exec_timer_ = nh.createTimer(ros::Duration(0.01), &msExplorationFSM::FSMCallback, this);
     safety_timer_ = nh.createTimer(ros::Duration(0.05), &msExplorationFSM::safetyCallback, this);
-    frontier_timer_ = nh.createTimer(ros::Duration(0.5), &msExplorationFSM::frontierCallback, this);
+    if (handheld_auto_) {
+      // exploration_node spins single-threaded in handheld mode. The frontier update took
+      // 0.8-1.8 s per call late in the 2026-12-23 flight; run in that thread it blocked every
+      // FSM tick, so odometry always looked old and nothing was planned for 51 s. It holds
+      // expl_manager_->mutex_ while it works, as in the multithreaded (non-handheld) mode.
+      ros::TimerOptions opts(ros::Duration(0.5),
+                             boost::bind(&msExplorationFSM::frontierCallback, this, _1),
+                             &frontier_queue_);
+      frontier_timer_ = nh.createTimer(opts);
+      frontier_spinner_.reset(new ros::AsyncSpinner(1, &frontier_queue_));
+      frontier_spinner_->start();
+    } else {
+      frontier_timer_ = nh.createTimer(ros::Duration(0.5), &msExplorationFSM::frontierCallback, this);
+    }
     trigger_sub_ = nh.subscribe("waypoints", 1, &msExplorationFSM::triggerCallback, this);
     odom_sub_slam_ = nh.subscribe("/odom_slam", 1, &msExplorationFSM::odometryCallbackSlam, this);
     odom_sub_vio_ = nh.subscribe("/odom_vio", 1,
@@ -739,6 +752,11 @@ namespace ms_planner
         state_ == INIT_ROTATE || state_ == EMERGENCY_STOP ||
         state_ == EXEC_TRAJ || state_ == CLOSURE_PANO)
     {
+      const ros::WallTime t_start = ros::WallTime::now();
+      // The update holds mutex_ for 0.5-1.5 s; run back to back (0.5 s timer) it held it almost
+      // all the time and each plan waited for it (replay of the 2026-12-23 flight: 1-3.5 s per
+      // plan). Leave at least 1 s free between updates in handheld/flight mode.
+      if (handheld_auto_ && (t_start - frontier_last_end_).toSec() < 1.0) return;
       expl_manager_->mutex_.lock();
       auto ft = expl_manager_->frontier_finder_;
       auto ed = expl_manager_->ed_;
@@ -762,6 +780,10 @@ namespace ms_planner
         visualization_->drawCubes({}, 0.05, Vector4d(0, 0, 0, 1), "frontier", i, 4);
       }
       expl_manager_->mutex_.unlock();
+      frontier_last_end_ = ros::WallTime::now();
+      const double took = (frontier_last_end_ - t_start).toSec();
+      if (took > .3)
+        ROS_INFO_THROTTLE(5.0, "[Frontier update] took %.2f s (%zu frontiers)", took, ed->frontiers_.size());
     }
   }
 
