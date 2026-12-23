@@ -55,6 +55,10 @@
        up to 2.6 m apart. Replaying that bag: 1.0 m -> 5 landmarks, 2.0 m -> 3, 3.0 m -> 2 (the
        2 chairs filmed). Needs objects more than ~4 m apart, or two objects become one. -->
   <arg name="data_association_distance" default="3.0"/>
+  <!-- SLC groups landmarks whose xy distance is within this (DBSCAN eps, at least 4 per group);
+       default 3.5 m. With the 3.0 m merge above, chairs must stand ~4 m apart, so a 4 m square
+       (diagonal 5.7 m) only forms a group with 6.0 m. -->
+  <arg name="slc_cluster_distance" default="6.0"/>
 
   <include file="$(find mavros)/launch/apm.launch">
     <arg name="fcu_url" value="$(arg fcu_url)"/>
@@ -87,6 +91,7 @@
     <arg name="handheld_z_max" value="$(arg handheld_z_max)"/>
     <arg name="handheld_z_samples" value="$(arg handheld_z_samples)"/>
     <arg name="data_association_distance" value="$(arg data_association_distance)"/>
+    <arg name="slc_cluster_distance" value="$(arg slc_cluster_distance)"/>
   </include>
 
   <!-- docker/run.sh containers are removed on exit, so record into the mounted repo
