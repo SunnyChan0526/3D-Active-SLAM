@@ -76,8 +76,10 @@
     <param name="max_key_pose_cluster_distance" value="$(arg slc_max_key_pose_cluster_distance)"/>
     <param name="min_key_pose_to_landmark" value="$(arg slc_min_key_pose_to_landmark)"/>
   </node>
+  <arg name="data_association_distance" default=""/>
   <include if="$(arg start_sloam)" file="$(find sloam)/launch/run_indoor_large_scale_exploration_sunny.launch">
     <arg name="enable_rviz" value="false"/>
+    <arg name="data_association_distance" value="$(arg data_association_distance)"/>
   </include>
   <include if="$(arg start_semantic)" file="$(find rgb_sem_segmentation)/launch/rgb_segmentation_real_robot_sunny.launch">
     <arg name="cpu_threads" value="$(arg semantic_cpu_threads)"/>
