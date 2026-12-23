@@ -1,0 +1,47 @@
+<launch>
+  <!-- Replay a no-VINS flight bag recorded with images (fcu_odom_mapping.launch, from
+       2026-12-23) through the same stack without the drone: mavros and the camera are replaced
+       by the bag. Depth and color are decompressed, FCU odometry is converted as in flight,
+       and the planner is enabled on the recorded arming. Detection is not rerun: the recorded
+       cuboids and range-bearing measurements are played, so the landmarks follow the flight.
+       Run with setup/replay_flight.sh (private ROS master, sim time). -->
+  <arg name="handheld_test" default="false"/>
+  <arg name="mapper_config" default="$(find exploration_manager)/config/mapper_flight.yaml"/>
+  <arg name="data_association_distance" default="2.0"/>
+  <param name="/use_sim_time" value="true"/>
+
+  <node pkg="image_transport" type="republish" name="replay_color" output="log"
+        args="compressed in:=/camera/color/image_raw raw out:=/camera/color/image_raw"/>
+  <node pkg="image_transport" type="republish" name="replay_depth" output="log"
+        args="compressedDepth in:=/camera/depth/image_rect_raw raw out:=/camera/depth/image_rect_raw"/>
+  <include file="$(dirname)/depth_register.launch"/>
+
+  <node pkg="kr_ardupilot_bridge" type="fcu_odom_as_vins.py" name="fcu_odom_as_vins" output="screen">
+    <rosparam param="camera_mount_rpy">[0.0, 0.0, 0.0]</rosparam>
+    <rosparam param="camera_offset">[0.0, 0.0, 0.0]</rosparam>
+    <param name="origin_on_arm" value="$(eval not arg('handheld_test'))"/>
+    <remap from="~input" to="/mavros/local_position/odom"/>
+    <remap from="~odometry" to="/vins_estimator/odometry"/>
+    <remap from="~imu_propagate" to="/vins_estimator/imu_propagate"/>
+  </node>
+  <node pkg="kr_ardupilot_bridge" type="planner_enable_on_arm.py" name="planner_enable_on_arm" output="screen">
+    <param name="enable_at_start" value="$(arg handheld_test)"/>
+  </node>
+
+  <!-- Same settings as fcu_odom_mapping.launch. -->
+  <include file="$(dirname)/all_legacy_planning_only.launch">
+    <arg name="start_vins" value="false"/>
+    <arg name="start_camera" value="false"/>
+    <arg name="start_rviz" value="false"/>
+    <arg name="handheld_auto" value="true"/>
+    <arg name="mapper_config" value="$(arg mapper_config)"/>
+    <arg name="slc_floor_height" value="10.0"/>
+    <arg name="handheld_height_limit" value="true"/>
+    <arg name="handheld_z_min" value="0.8"/>
+    <arg name="handheld_z_max" value="$(eval 1.8 if arg('handheld_test') else 2.0)"/>
+    <arg name="handheld_z_samples" value="3"/>
+    <arg name="data_association_distance" value="$(arg data_association_distance)"/>
+    <arg name="slc_cluster_distance" value="6.0"/>
+  </include>
+  <param name="/exploration_node/fsm/handheld_reach_dz" value="100"/>
+</launch>
