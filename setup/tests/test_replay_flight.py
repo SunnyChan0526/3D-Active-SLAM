@@ -38,6 +38,11 @@ class ReportTest(unittest.TestCase):
         self.assertEqual(text.count('same object?'), 1)
         self.assertIn('1.7 m apart', text)
 
+    def test_slc_goal_positions_in_order(self):
+        text = lr.report('x', [(lr.GOAL, marker(x, y, color=(.7, 0, 1))) for x, y in ((5, 1), (-2, 3.14), (5, 1))])
+        self.assertIn('2 SLC goals', text)
+        self.assertEqual(text.splitlines()[1:], ['  SLC goal 1: (5.0, 1.0)', '  SLC goal 2: (-2.0, 3.1)'])
+
     def test_no_landmarks(self):
         self.assertIn('0 landmarks, 0 SLC goals', lr.report('x', []))
 

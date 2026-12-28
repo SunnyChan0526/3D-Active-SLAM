@@ -32,15 +32,16 @@ def is_slc(marker):
 
 
 def summary(messages):
-    """messages: (topic, message) in time order -> (landmark positions, distinct SLC goals)."""
-    points, slc = [], set()
+    """messages: (topic, message) in time order -> (landmark positions, distinct SLC goals
+    in order of appearance)."""
+    points, slc = [], {}
     for topic, msg in messages:
         if topic == LANDMARKS:
             points = landmark_positions(msg.markers)
         elif topic == GOAL and is_slc(msg):
             p = msg.pose.position
-            slc.add((round(p.x, 1), round(p.y, 1)))
-    return points, sorted(slc)
+            slc[(round(p.x, 1), round(p.y, 1))] = True
+    return points, list(slc)
 
 
 def report(name, messages):
@@ -48,6 +49,7 @@ def report(name, messages):
     lines = ['== {}: {} landmarks, {} SLC goals'.format(name, len(points), len(slc))]
     lines += ['  {}: ({:.1f}, {:.1f})'.format(i, p[0], p[1]) for i, p in enumerate(points)]
     lines += ['  {} and {} are only {:.1f} m apart: same object?'.format(*pair) for pair in close_pairs(points)]
+    lines += ['  SLC goal {}: ({:.1f}, {:.1f})'.format(i, x, y) for i, (x, y) in enumerate(slc, 1)]
     return '\n'.join(lines)
 
 
