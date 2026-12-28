@@ -38,4 +38,25 @@ inline bool handheldReached(double distance, double yaw_error, double yaw_tolera
   return std::isfinite(distance) && std::isfinite(yaw_error) &&
       distance <= 0.5 && std::abs(yaw_error) <= yaw_tolerance;
 }
+// After a goal is reached, a refresh replaces the whole tour, so the next goal of the old tour
+// showed only until the new one arrived (2026-12-23 16:08: 6 of 17 goals lasted under 3 s).
+// Hold that goal back until the new tour arrives, for at most `limit` seconds (0 = off).
+// A goal that is already shown is never held back. Times are seconds on any one clock.
+class HandheldTourHold {
+ public:
+  double limit = 0.0;
+  void goalReached() { next_unshown_ = true; waiting_ = false; }
+  void clear() { next_unshown_ = false; waiting_ = false; }  // next goal shown, or tour replaced
+  // A refresh is being requested: true = wait for it instead of showing the next goal.
+  bool begin(double now) {
+    waiting_ = limit > 0 && next_unshown_;
+    since_ = now;
+    return waiting_;
+  }
+  bool waiting() const { return waiting_; }
+  bool expired(double now) const { return !(now >= since_ && now - since_ < limit); }
+ private:
+  bool next_unshown_ = false, waiting_ = false;
+  double since_ = 0.0;
+};
 }

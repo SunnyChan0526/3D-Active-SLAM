@@ -33,5 +33,17 @@ int main() {
   assert(!handheldReached(.1, .53, .52));
   assert(!handheldReached(std::numeric_limits<double>::quiet_NaN(), 0));
   assert(!handheldReached(.1, std::numeric_limits<double>::quiet_NaN()));
+  // After a reached goal, the next goal waits for the refreshed tour, up to the limit.
+  HandheldTourHold hold;
+  hold.goalReached();
+  assert(!hold.begin(10));                             // default 0: off
+  hold.limit = 3;
+  assert(hold.begin(10) && hold.waiting());
+  assert(!hold.expired(10) && !hold.expired(12.9));
+  assert(hold.expired(13) && hold.expired(9));         // limit reached, or clock jumped back
+  hold.clear();                                        // new tour arrived or limit reached
+  assert(!hold.waiting() && !hold.begin(14));          // a shown goal is never held back
+  hold.goalReached();
+  assert(!hold.waiting() && hold.begin(20) && !hold.expired(22));
   std::cout << "Handheld feedback policy regression passed" << std::endl;
 }

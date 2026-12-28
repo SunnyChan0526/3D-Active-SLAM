@@ -2,6 +2,7 @@
 #define _EXPLORATION_MANAGER_H_
 
 #include <ros/ros.h>
+#include <exploration_manager/handheld_policy.h>
 #include <Eigen/Eigen>
 #include <visualization_msgs/Marker.h>
 #include <visualization_msgs/MarkerArray.h>
@@ -190,6 +191,7 @@ private:
   int init_tour_len_ = 0;
   size_t handheld_completed_ = 0, handheld_initial_ = 0;
   size_t handheld_generation_ = 0;
+  HandheldTourHold handheld_hold_;  // guarded by mutex_
   bool handheld_unplanned_closure_logged_ = false;
   std::unordered_set<int> handheld_seen_closure_ids_;      // offered to COP at least once
   std::unordered_set<int> handheld_attempted_closure_ids_; // given as closure-only goal

@@ -69,6 +69,8 @@ namespace ms_planner
     // Weight f_sc on the SLC information gain (author's hard-coded value: 6).
     nh.param("active_closure/ig_weight", closure_ig_weight_, 6.0);
     ROS_INFO("[Active Loop Closure] SLC information gain weight f_sc = %.2f", closure_ig_weight_);
+    // Seconds to wait for a refreshed tour after a goal is reached (0 = show the old tour's next goal).
+    nh.param("fsm/handheld_tour_wait", handheld_hold_.limit, 0.0);
     nh.param("handheld_height/z_min", handheld_z_min_, 0.0);
     nh.param("handheld_height/z_max", handheld_z_max_, 0.0);
     if (handheld_feedback_) {
@@ -270,6 +272,7 @@ namespace ms_planner
       planned_ed_->closure_idx_ = -1;
       planned_ed_->closure_set_ = false;
       planned_ed_->closure_planned_ = false;
+      handheld_hold_.clear();
 
       frontier_finder_->searchFrontiers();
 
@@ -415,6 +418,7 @@ namespace ms_planner
               (init_tour_len_ > 0 && (double)active_slam_goal_indices_.size() / init_tour_len_ > 0.9)));
       if (keep_global)
       {        
+        handheld_hold_.clear();
         // No need to replan, so we extract next goal, plan and return
         std::cout << "goal_indices: " << active_slam_goal_indices_[0] << std::endl;
 
@@ -465,6 +469,19 @@ namespace ms_planner
         // We need to replan
         // Set next goal for current loop.
         if (active_slam_goal_indices_.size() > 0) {
+          if (handheld_feedback_ && handheld_hold_.begin(ros::Time::now().toSec())) {
+            // A goal was just reached and its successor is not shown yet: get the new tour
+            // first. REPLAN shows the old tour's next goal if the reply takes too long.
+            ROS_WARN("[Handheld Refresh] Requesting global COP; holding back next goal %s for up to %.1f s",
+                     active_slam_goal_indices_[0].c_str(), handheld_hold_.limit);
+            copyEdToPlanning();
+            frontier_finder_->copyFrontierToPlanning();
+            frontier_finder_->global_tour_planned = false;
+            findGlobalTour(graph_pos, graph_vel, graph_yaw, ed_->info_gains_);
+            transitGlobalPlanState(GLOBAL_PLAN_STATE::REPLAN, "Handheld refresh");
+            mutex_.unlock();
+            return WAIT_PLAN;
+          }
           // we extract next goal, plan and return
           // When extracting goals, use planned ed.
           if (active_slam_goal_indices_[0].find("ftr") != std::string::npos) {
@@ -563,6 +580,16 @@ namespace ms_planner
 
     case GLOBAL_PLAN_STATE::REPLAN:
     {
+      if (handheld_hold_.waiting()) {
+        // Return before the frontier work below, so the reply is applied without delay.
+        if (!handheld_hold_.expired(ros::Time::now().toSec())) {
+          mutex_.unlock();
+          return WAIT_PLAN;
+        }
+        ROS_WARN("[Handheld Refresh] No new tour within %.1f s; showing the old tour's next goal",
+                 handheld_hold_.limit);
+        handheld_hold_.clear();
+      }
       std::cout << "start pos: " << pos.transpose() << "\nstart vel: " << vel.transpose()
                 << "\nstart acc: " << acc.transpose() << std::endl;
 
@@ -1245,6 +1272,7 @@ namespace ms_planner
     // Save the data for asynchroneous execution
     active_slam_goal_indices_ = tmp_refined_seq;
     if (handheld_feedback_) {
+      handheld_hold_.clear();
       ++handheld_generation_;
       handheld_initial_ = tmp_refined_seq.size();
       handheld_completed_ = 0;
@@ -1379,6 +1407,7 @@ namespace ms_planner
     ROS_INFO_STREAM("[Handheld Observed] " << token.first);
     active_slam_goal_indices_.erase(active_slam_goal_indices_.begin());
     ++handheld_completed_;
+    handheld_hold_.goalReached();
     plan_fail_cnt_ = 0;
     planned_ed_->closure_set_ = false;
     planned_ed_->closure_planned_ = false;
