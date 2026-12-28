@@ -60,6 +60,13 @@
   <!-- SLC groups landmarks whose xy distance is within this (DBSCAN eps, at least 4 per group);
        default 3.5 m. A 4 m square of chairs (diagonal 5.7 m) only forms a group with 6.0 m. -->
   <arg name="slc_cluster_distance" default="6.0"/>
+  <!-- Drop a detection when less than this share of its mask has depth within 6.5 m; 0 = off.
+       Far pixels are dropped before an object is placed, so a far chair was placed by its few
+       wrong near pixels (2026-12-23 16:08: 2 landmarks from chairs under a far tent). 0.5 is a
+       first value, not tuned on flight images: if real chairs stop becoming landmarks, look at
+       the [NEAR-RATIO] log lines and lower it. The VINS launches do not set it (off). -->
+  <arg name="min_near_ratio" default="0.5"/>
+  <param name="/process_cloud_node/min_near_ratio" value="$(arg min_near_ratio)"/>
   <!-- A goal counts as reached when within 0.5 m horizontally and this height difference (m);
        the guide reads it too and gives no height hints within it. The FCU height comes from the
        barometer and drifted +0.5 to +2.4 m on the ground during the 2026-12-23 flight (-0.9,

@@ -36,6 +36,7 @@ import ros_numpy
 import os
 from utils import show_clusters, publish_tree_cloud, publish_ground_cloud, transform_publish_pc,send_tfs, publish_accumulated_cloud, make_fields, threshold_by_range, calc_dist_to_ground, publish_ground_cloud_and_fake_cubes
 from cuboid_utils import fit_cuboid, publish_cuboid_markers, publish_range_bearing_measurements, cuboid_detection, generate_publish_instance_cloud
+from near_ratio import reject_far_instances
 from object_tracker_utils import track_objects, publish_markers
 from nav_msgs.msg import Odometry
 import sys
@@ -80,6 +81,9 @@ class ProcessCloudNode:
 
         # threshold for lidar segmentation range        
         self.valid_range_threshold = rospy.get_param('~valid_range_threshold', 6.0)
+        # reject a detection when less than this share of its mask has depth within
+        # valid_range_threshold (see near_ratio.py); 0 = off
+        self.min_near_ratio = rospy.get_param('~min_near_ratio', 0.0)
         # TODO currently we are using pano frame which is not really body centered
         
         # the height of considering a point as a ground point 
@@ -152,6 +156,7 @@ class ProcessCloudNode:
         print("visualize: ", self.visualize)
         print("process_yolo_bag: ", self.process_yolo_bag)
         print("valid_range_threshold: ", self.valid_range_threshold)
+        print("min_near_ratio: ", self.min_near_ratio)
         print("epsilon_scan: ", self.epsilon_scan)
         print("min_samples_scan: ", self.min_samples_scan)
         print("fit_cuboid_length_thresh: ", self.fit_cuboid_length_thresh)
@@ -333,6 +338,14 @@ class ProcessCloudNode:
         # print("\n-----------Benchmarking Starts-----------")
         start_time = time.time()
         valid_indices = threshold_by_range(self.valid_range_threshold, pc_xyzi_id_conf)
+        # must run before the far points are dropped below
+        far_pixels, near_report = reject_far_instances(
+            pc_xyzi_id_conf[:, 3], pc_xyzi_id_conf[:, 4], valid_indices,
+            self.object_class_labels, self.min_near_ratio)
+        pc_xyzi_id_conf[far_pixels, 3] = -1  # no class (0 would make them ground)
+        for k, near, total, bad in near_report:
+            rospy.loginfo("[NEAR-RATIO] detection %d: %d/%d mask pixels in range (%.0f%%) %s",
+                          k, near, total, 100.0 * near / total, "REJECTED" if bad else "kept")
         self.thresh_by_range_time = np.append(self.thresh_by_range_time, [time.time() - start_time])
         print("\n************")
         print("The instant threshold by range time is {:.7f}".format(self.thresh_by_range_time[-1]))
