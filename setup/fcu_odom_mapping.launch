@@ -116,6 +116,8 @@
        semantic objects -> process_cloud cuboids / range-bearing -> SLAM landmarks and
        trajectory -> loop_closure_submap_node -> SLC candidates. Shows where it stops.
        Planner goal and status: share of time with a goal and goals reached (stage 1).
+       Candidate viewpoints (green points in RViz, about 1-2 MB per minute): shows whether the
+       planner published them when RViz does not (2026-12-23 16:12 video).
        GPS: EKF-fused fix, GPS velocity and satellites next to the raw fix, to find GPS
        jumps in flight (raw vs fused position, raw steps vs velocity). -->
   <!-- Also record the camera (compressed) so a whole flight can be replayed offline through
@@ -132,7 +134,7 @@
               /car_cuboids /car_cuboids_body /semantic_range_bearing_measurements
               /factor_graph_atl/optimized_point_landmarks
               /factor_graph_atl/optimized_trajectory_with_pose_inds
-              /planning_vis/handheld_goal /exploration_node/handheld_status
+              /planning_vis/handheld_goal /planning_vis/viewpoints /exploration_node/handheld_status
               /mavros/global_position/global /mavros/global_position/raw/gps_vel
               /mavros/global_position/raw/satellites $(arg image_topics)"/>
 </launch>
