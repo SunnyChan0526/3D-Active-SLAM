@@ -86,11 +86,12 @@
        (about +-35 deg). The guide reads this too. -->
   <arg name="reach_yaw_tolerance" default="0.52"/>
   <param name="/exploration_node/fsm/handheld_reach_yaw" value="$(arg reach_yaw_tolerance)"/>
-  <!-- After a goal is reached the whole tour is often recomputed. Wait up to this many seconds for
-       it before showing the next goal; without this, 6 of the 17 goals on 2026-12-23 16:08 were
-       replaced within 3 s. 0 = original behaviour (show the old tour's next goal at once). -->
-  <arg name="tour_wait" default="3.0"/>
-  <param name="/exploration_node/fsm/handheld_tour_wait" value="$(arg tour_wait)"/>
+  <!-- After a goal is reached the rest of the tour is often recomputed. true: keep the next goal
+       and continue the new tour from it, as the author's drone does. false: the new tour starts
+       at the current position and replaces the goal just shown (likely why 6 of the 17 goals on
+       2026-12-23 16:08 lasted under 3 s). -->
+  <arg name="keep_goal" default="true"/>
+  <param name="/exploration_node/fsm/handheld_keep_goal" value="$(arg keep_goal)"/>
 
   <include file="$(find mavros)/launch/apm.launch">
     <arg name="fcu_url" value="$(arg fcu_url)"/>

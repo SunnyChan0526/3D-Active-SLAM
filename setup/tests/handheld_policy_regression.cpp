@@ -33,17 +33,16 @@ int main() {
   assert(!handheldReached(.1, .53, .52));
   assert(!handheldReached(std::numeric_limits<double>::quiet_NaN(), 0));
   assert(!handheldReached(.1, std::numeric_limits<double>::quiet_NaN()));
-  // After a reached goal, the next goal waits for the refreshed tour, up to the limit.
-  HandheldTourHold hold;
-  hold.goalReached();
-  assert(!hold.begin(10));                             // default 0: off
-  hold.limit = 3;
-  assert(hold.begin(10) && hold.waiting());
-  assert(!hold.expired(10) && !hold.expired(12.9));
-  assert(hold.expired(13) && hold.expired(9));         // limit reached, or clock jumped back
-  hold.clear();                                        // new tour arrived or limit reached
-  assert(!hold.waiting() && !hold.begin(14));          // a shown goal is never held back
-  hold.goalReached();
-  assert(!hold.waiting() && hold.begin(20) && !hold.expired(22));
+  // A goal kept across refreshed tours is still found through every token it was given.
+  HandheldGoalAliases aliases;
+  using Token = HandheldGoalAliases::Token;
+  assert(aliases.resolve(Token("ftr3", 1)) == Token("ftr3", 1));
+  aliases.keep(Token("ftr3", 1), Token("ftr12", 2));
+  aliases.keep(Token("ftr12", 2), Token("ftr9", 3));
+  assert(aliases.resolve(Token("ftr3", 1)) == Token("ftr9", 3));
+  assert(aliases.resolve(Token("ftr12", 2)) == Token("ftr9", 3));
+  assert(aliases.resolve(Token("ftr3", 2)) == Token("ftr3", 2));   // same name, other tour
+  aliases.clear();
+  assert(aliases.resolve(Token("ftr3", 1)) == Token("ftr3", 1));
   std::cout << "Handheld feedback policy regression passed" << std::endl;
 }

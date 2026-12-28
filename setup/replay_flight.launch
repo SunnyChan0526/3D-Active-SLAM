@@ -14,7 +14,7 @@
   <arg name="data_association_distance" default="2.0"/>
   <arg name="slc_ig_weight" default="100.0"/>
   <arg name="redetect" default="false"/>
-  <arg name="tour_wait" default="3.0"/>
+  <arg name="keep_goal" default="true"/>
   <arg name="min_near_ratio" default="0.5"/>
   <param name="/process_cloud_node/min_near_ratio" value="$(arg min_near_ratio)"/>
   <param name="/use_sim_time" value="true"/>
@@ -57,5 +57,5 @@
   </include>
   <param name="/exploration_node/fsm/handheld_reach_dz" value="100"/>
   <param name="/exploration_node/fsm/handheld_reach_yaw" value="0.52"/>
-  <param name="/exploration_node/fsm/handheld_tour_wait" value="$(arg tour_wait)"/>
+  <param name="/exploration_node/fsm/handheld_keep_goal" value="$(arg keep_goal)"/>
 </launch>

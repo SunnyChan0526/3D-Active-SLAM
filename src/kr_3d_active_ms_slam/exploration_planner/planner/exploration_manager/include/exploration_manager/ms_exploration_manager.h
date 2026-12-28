@@ -191,7 +191,9 @@ private:
   int init_tour_len_ = 0;
   size_t handheld_completed_ = 0, handheld_initial_ = 0;
   size_t handheld_generation_ = 0;
-  HandheldTourHold handheld_hold_;  // guarded by mutex_
+  bool handheld_keep_goal_ = false;         // a refreshed tour continues from the current goal
+  HandheldGoalAliases handheld_aliases_;    // guarded by mutex_
+  void rejectGlobalPlan(const std::string& reason);
   bool handheld_unplanned_closure_logged_ = false;
   std::unordered_set<int> handheld_seen_closure_ids_;      // offered to COP at least once
   std::unordered_set<int> handheld_attempted_closure_ids_; // given as closure-only goal

@@ -3,6 +3,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <atomic>
+#include <map>
+#include <string>
+#include <utility>
 
 namespace ms_planner {
 inline std::uint64_t handheldClosureTag(std::size_t request, bool success) {
@@ -38,25 +41,23 @@ inline bool handheldReached(double distance, double yaw_error, double yaw_tolera
   return std::isfinite(distance) && std::isfinite(yaw_error) &&
       distance <= 0.5 && std::abs(yaw_error) <= yaw_tolerance;
 }
-// After a goal is reached, a refresh replaces the whole tour, so the next goal of the old tour
-// showed only until the new one arrived (2026-12-23 16:08: 6 of 17 goals lasted under 3 s).
-// Hold that goal back until the new tour arrives, for at most `limit` seconds (0 = off).
-// A goal that is already shown is never held back. Times are seconds on any one clock.
-class HandheldTourHold {
+// A refreshed tour keeps the goal in progress as its first stop (as the author's drone does) but
+// numbers it anew. The FSM still holds the token it was given, so old tokens are followed to
+// the current one: a dwell or SLC measurement at that goal goes on undisturbed.
+class HandheldGoalAliases {
  public:
-  double limit = 0.0;
-  void goalReached() { next_unshown_ = true; waiting_ = false; }
-  void clear() { next_unshown_ = false; waiting_ = false; }  // next goal shown, or tour replaced
-  // A refresh is being requested: true = wait for it instead of showing the next goal.
-  bool begin(double now) {
-    waiting_ = limit > 0 && next_unshown_;
-    since_ = now;
-    return waiting_;
+  using Token = std::pair<std::string, std::size_t>;  // goal name, tour generation
+  void keep(const Token& from, const Token& to) {
+    for (auto& alias : to_)
+      if (alias.second == from) alias.second = to;
+    to_[from] = to;
   }
-  bool waiting() const { return waiting_; }
-  bool expired(double now) const { return !(now >= since_ && now - since_ < limit); }
+  Token resolve(const Token& token) const {
+    const auto it = to_.find(token);
+    return it == to_.end() ? token : it->second;
+  }
+  void clear() { to_.clear(); }
  private:
-  bool next_unshown_ = false, waiting_ = false;
-  double since_ = 0.0;
+  std::map<Token, Token> to_;
 };
 }
