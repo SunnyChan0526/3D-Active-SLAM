@@ -91,6 +91,7 @@ case "$mode" in
     exec python3 "${ACTIVESLAM_GUIDE:-$here/handheld_direction_guide.py}"
     ;;
   rviz)
-    exec rviz -d "$here/real_robot_laptop.rviz"
+    # The guard reconnects topics RViz missed and restarts it when the Jetson stack restarts.
+    exec python3 "$here/rviz_guard.py" rviz -d "$here/real_robot_laptop.rviz"
     ;;
 esac
