@@ -2,13 +2,20 @@
   <!-- Replay a no-VINS flight bag recorded with images (fcu_odom_mapping.launch, from
        2026-12-23) through the same stack without the drone: mavros and the camera are replaced
        by the bag. Depth and color are decompressed, FCU odometry is converted as in flight,
-       and the planner is enabled on the recorded arming. Detection is not rerun: the recorded
-       cuboids and range-bearing measurements are played, so the landmarks follow the flight.
+       and the planner is enabled on the recorded arming. By default
+       detection is not rerun: the recorded cuboids and range-bearing measurements are played,
+       so the landmarks follow the flight. redetect:=true (the redetect option of
+       replay_flight.sh, which then does not play the recorded detections) runs YOLO and the
+       object node on the recorded images instead. Until 2026-12-28 the detection nodes were
+       always started, next to the recorded detections.
        Run with setup/replay_flight.sh (private ROS master, sim time). -->
   <arg name="handheld_test" default="false"/>
   <arg name="mapper_config" default="$(find exploration_manager)/config/mapper_flight.yaml"/>
   <arg name="data_association_distance" default="2.0"/>
   <arg name="slc_ig_weight" default="100.0"/>
+  <arg name="redetect" default="false"/>
+  <arg name="min_near_ratio" default="0.5"/>
+  <param name="/process_cloud_node/min_near_ratio" value="$(arg min_near_ratio)"/>
   <param name="/use_sim_time" value="true"/>
 
   <node pkg="image_transport" type="republish" name="replay_color" output="log"
@@ -33,6 +40,8 @@
   <include file="$(dirname)/all_legacy_planning_only.launch">
     <arg name="start_vins" value="false"/>
     <arg name="start_camera" value="false"/>
+    <arg name="start_semantic" value="$(arg redetect)"/>
+    <arg name="start_cloud" value="$(arg redetect)"/>
     <arg name="start_rviz" value="false"/>
     <arg name="handheld_auto" value="true"/>
     <arg name="mapper_config" value="$(arg mapper_config)"/>
