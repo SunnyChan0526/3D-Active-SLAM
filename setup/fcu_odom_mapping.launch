@@ -60,6 +60,11 @@
   <!-- SLC groups landmarks whose xy distance is within this (DBSCAN eps, at least 4 per group);
        default 3.5 m. A 4 m square of chairs (diagonal 5.7 m) only forms a group with 6.0 m. -->
   <arg name="slc_cluster_distance" default="6.0"/>
+  <!-- Weight f_sc on the SLC information gain; author's value 6 (indoor VINS runs keep it). On an
+       open field frontiers see many unknown cells: on 2026-12-23 16:08 SLC scored about 11 against
+       814 and lost all 19 comparisons. Recomputed from that flight: 100 wins 5 of 19, 300 wins 7,
+       1000 wins 14. 6.0 = original behaviour. -->
+  <arg name="slc_ig_weight" default="100.0"/>
   <!-- Drop a detection when less than this share of its mask has depth within 6.5 m; 0 = off.
        Far pixels are dropped before an object is placed, so a far chair was placed by its few
        wrong near pixels (2026-12-23 16:08: 2 landmarks from chairs under a far tent). 0.5 is a
@@ -114,6 +119,7 @@
     <arg name="handheld_z_samples" value="$(arg handheld_z_samples)"/>
     <arg name="data_association_distance" value="$(arg data_association_distance)"/>
     <arg name="slc_cluster_distance" value="$(arg slc_cluster_distance)"/>
+    <arg name="slc_ig_weight" value="$(arg slc_ig_weight)"/>
   </include>
 
   <!-- docker/run.sh containers are removed on exit, so record into the mounted repo

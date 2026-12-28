@@ -8,6 +8,7 @@
   <arg name="handheld_test" default="false"/>
   <arg name="mapper_config" default="$(find exploration_manager)/config/mapper_flight.yaml"/>
   <arg name="data_association_distance" default="2.0"/>
+  <arg name="slc_ig_weight" default="100.0"/>
   <param name="/use_sim_time" value="true"/>
 
   <node pkg="image_transport" type="republish" name="replay_color" output="log"
@@ -42,6 +43,7 @@
     <arg name="handheld_z_samples" value="3"/>
     <arg name="data_association_distance" value="$(arg data_association_distance)"/>
     <arg name="slc_cluster_distance" value="6.0"/>
+    <arg name="slc_ig_weight" value="$(arg slc_ig_weight)"/>
   </include>
   <param name="/exploration_node/fsm/handheld_reach_dz" value="100"/>
   <param name="/exploration_node/fsm/handheld_reach_yaw" value="0.52"/>
