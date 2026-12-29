@@ -65,7 +65,7 @@
   1. 照步驟 2「每輪標準流程」錄 2 輪，場景用會議室，椅子打散（不要排成等距的一排）。
   2. 每輪結束看 run 目錄的 `slc_summary.txt`：記下 SLC 嘗試次數、成功次數（`SLC SUCCEEDED`）、迴環因子加入次數，以及被拒絕的原因與次數（`AMBIGUOUS`、`CORRECTION TOO LARGE`、`residual ... too large`）。
   3. 每次迴環都照步驟 2 的方法量 SLC 點，用 `eval_ground_truth.py` 看修正是 `correct` 還是 `wrong`。
-  4. **完成條件**：2 輪合計至少 1 次 SLC 成功，而且沒有 `wrong` 的修正。結果寫進 `docs/HANDHELD_SLC_TEST_REPORT.md`，和 11-17（2 次嘗試成功 1 次）比較。
+  4. **完成條件**：2 輪合計至少 1 次 SLC 成功，而且沒有 `wrong` 的修正。結果寫進 `docs/reports/handheld/HANDHELD_SLC_TEST_REPORT_<日期>.md`（11-19 的是 [HANDHELD_SLC_TEST_REPORT_20261119.md](reports/handheld/HANDHELD_SLC_TEST_REPORT_20261119.md)），和 11-17（2 次嘗試成功 1 次）比較。
 - [ ] **已知問題：COP 回傳 0 個目標**：偶爾發生，系統約每秒重新請求，約 30 秒後自行恢復。
   1. 發生時記下 run 目錄和時間，保留 log。
   2. 在原作者的模擬裡（步驟 5）看有沒有同樣情形：有的話是原方法本來的行為，沒有的話是手持改動造成的，再往 COP 的輸入（候選、frontier 數量）查。

@@ -3,7 +3,7 @@
 > 建立：2026-12-16（分支 `claude/fcu-odom-flight`）
 > 每個階段列出「要驗證什麼」、「進下一階段前至少要達成的條件」，以及「退回上一階段的條件」。
 > 數字是建議值，第一次跑完各階段後依實際資料調整，調整時在這裡記下原因。
-> 搭配：[FCU_ODOM_FLIGHT_TEST_REPORT_20261223.md](FCU_ODOM_FLIGHT_TEST_REPORT_20261223.md)（目前最新的飛行報告）、`kr_ardupilot_bridge/README.md` 的「Open items before autonomous flight」。
+> 搭配：[FCU_ODOM_FLIGHT_TEST_REPORT_20261223.md](reports/flight/FCU_ODOM_FLIGHT_TEST_REPORT_20261223.md)（目前最新的飛行報告）、`kr_ardupilot_bridge/README.md` 的「Open items before autonomous flight」。
 
 ## 總覽
 
@@ -16,16 +16,16 @@
 
 原則：
 - 一次只換一件事：控制權（人 → 規劃器）和定位來源（GPS → VINS）不在同一階段一起換。
-- 每一趟都要能回答「這趟有沒有通過」。bag 從 2026-12-16 起多錄規劃目標與狀態，以及 GPS 分析用的 EKF 融合位置、GPS 速度和衛星數，用來算目標比例和找空中的 GPS 跳動；Mission Planner 的 `.tlog` 可以一起分析。飛完寫報告（沿用 `docs/FCU_ODOM_FLIGHT_TEST_REPORT_*.md` 格式），並用 `setup/flight_runs/summarise_fcu_odom.py` 產生數字。
+- 每一趟都要能回答「這趟有沒有通過」。bag 從 2026-12-16 起多錄規劃目標與狀態，以及 GPS 分析用的 EKF 融合位置、GPS 速度和衛星數，用來算目標比例和找空中的 GPS 跳動；Mission Planner 的 `.tlog` 可以一起分析。飛完寫報告（沿用 `docs/reports/flight/FCU_ODOM_FLIGHT_TEST_REPORT_*.md` 格式），並用 `setup/flight_runs/summarise_fcu_odom.py` 產生數字。
 - 任何一趟出現「退回條件」，先停下來找原因，不往下一階段推。
 
 ## 接下來的順序（2026-12-28）
 
-12-23 飛行後改了 6 項，都還沒在 Jetson 上測過（見 [CHANGES_AFTER_FLIGHT_20261223.md](CHANGES_AFTER_FLIGHT_20261223.md)）。一步過了才做下一步：
+12-23 飛行後改了 6 項，12-29 在 Jetson 上重播過 14:46 和 16:08，地面測試和實飛還沒做（見 [CHANGES_AFTER_FLIGHT_20261223.md](reports/flight/CHANGES_AFTER_FLIGHT_20261223.md)）。一步過了才做下一步：
 
 | 步驟 | 做什麼 | 過關條件 | 狀態 |
 |---|---|---|---|
-| 1 | 在 Jetson 編譯 `exploration_manager`，用 `--redetect` 重播 12-23 的 14:46 和 16:08 | 編譯成功；landmark 對得上場上的物件，帳篷的 2 個誤判消失；有出現 SLC 目標 | ⬜ |
+| 1 | 在 Jetson 編譯 `exploration_manager`，用 `--redetect` 重播 12-23 的 14:46 和 16:08 | 編譯成功；landmark 對得上場上的物件，帳篷的 2 個誤判消失；有出現 SLC 目標 | 🟡 12-29：編譯成功；帳篷偵測全部擋掉（但要用 0.3，launch 預設的 0.5 會擋掉全部）；14:46 出現 1 個 SLC 目標；**landmark 還對不上**：兩趟都有同一張椅子被建兩次，原因是 GPS 漂移（[CHANGES](reports/flight/CHANGES_AFTER_FLIGHT_20261223.md) 第 7 項） |
 | 2 | 地面測試：拆螺旋槳、不解鎖，`start_fcu_flight.sh --handheld` | 看得到綠點；真椅子沒有被遠處檢查擋掉；到達後下一個目標不會馬上被換掉 | ⬜ |
 | 3 | 手動飛行（階段 1） | 下面階段 1 的第 1～7 條全部達成 | 🟡 進行中 |
 | 4 | 開發 GPS 自主飛行的 launch（階段 2「開始前要先做的開發」） | launch 能啟動，規劃器的指令送得到 bridge | ⬜ 還沒有 |
@@ -36,8 +36,8 @@
 
 **階段 1 還差的（依 12-23 的飛行）：**
 - 第 3 條：30 秒內到達的目標只有 3/17，離 80% 很遠。12-28 的修改只處理目標被換掉，沒有縮短飛行和轉向的時間。80% 是建議值，下一趟飛完再依資料決定要不要調整，調整時寫下原因。
-- 第 5 條：16:08 有 1 個重影、2 個帳篷誤判。
-- 第 6 條：還沒出現過紫色 SLC 目標。
+- 第 5 條：16:08 有 1 個重影、2 個帳篷誤判。12-29 重播後更正：沒有帳篷誤判，8 個裡有 3 個是真椅子的重複，原因是 GPS 位置漂移（靜止時 60 秒內就漂 1–3 m），調合併距離解決不了，要從定位下手（例如提早進階段 3 的 VINS）。
+- 第 6 條：實飛還沒出現過紫色 SLC 目標；12-29 重播 14:46 時出現 1 個。
 - 第 7 條：筆電延遲還沒量。
 
 **實機自主飛行前一定要解決：**
@@ -190,10 +190,10 @@
 ## 紀錄
 | 日期 | 階段 | 結果 | 報告 |
 |---|---|---|---|
-| 2026-12-09 | 1 | 首次無 VINS 飛行；規劃器未自動開啟（之後加了 `planner_enable_on_arm.py`） | [FCU_ODOM_FLIGHT_TEST_REPORT.md](FCU_ODOM_FLIGHT_TEST_REPORT.md) |
-| 2026-12-10 | 1 | 位置在地圖內 85%（報告原寫 56%，已更正）；高度中位數 0.7 m；SLC 目標高度問題（加了 1.5～3.0 m 高度帶）；彩色畫面卡住、斷電 | [FCU_ODOM_FLIGHT_TEST_REPORT_20261210.md](FCU_ODOM_FLIGHT_TEST_REPORT_20261210.md) |
+| 2026-12-09 | 1 | 首次無 VINS 飛行；規劃器未自動開啟（之後加了 `planner_enable_on_arm.py`） | [FCU_ODOM_FLIGHT_TEST_REPORT_20261209.md](reports/flight/FCU_ODOM_FLIGHT_TEST_REPORT_20261209.md) |
+| 2026-12-10 | 1 | 位置在地圖內 85%（報告原寫 56%，已更正）；高度中位數 0.7 m；SLC 目標高度問題（加了 1.5～3.0 m 高度帶）；彩色畫面卡住、斷電 | [FCU_ODOM_FLIGHT_TEST_REPORT_20261210.md](reports/flight/FCU_ODOM_FLIGHT_TEST_REPORT_20261210.md) |
 | 2026-12-16 | 1 | 地面測試：場地 GPS 30 秒跳 25 m，未飛；加了 `--handheld` 模式。查出 12-10 重複椅子是 landmark 關聯的程式 bug，已修（`cc4f66d`） | — |
-| 2026-12-16 | 1 | 第一趟（17:09）10.7 分鐘：地圖內 93%、GPS 無跳動、4 個 landmark；規劃器 25% 狀態「定位不新鮮」，有目標 9%；第 587 秒 RTL | [FCU_ODOM_FLIGHT_TEST_REPORT_20261216.md](FCU_ODOM_FLIGHT_TEST_REPORT_20261216.md) |
+| 2026-12-16 | 1 | 第一趟（17:09）10.7 分鐘：地圖內 93%、GPS 無跳動、4 個 landmark；規劃器 25% 狀態「定位不新鮮」，有目標 9%；第 587 秒 RTL | [FCU_ODOM_FLIGHT_TEST_REPORT_20261216.md](reports/flight/FCU_ODOM_FLIGHT_TEST_REPORT_20261216.md) |
 | 2026-12-16 | 1 | 第二趟（17:31）7.3 分鐘：飛在 3.4 m、地圖內 92%、GPS 無跳動、0 個 landmark；「定位不新鮮」49%，有目標 4%；第 562 秒 RTL | 同上 |
 | 2026-12-22 | 1 | 16:36 相機 USB 斷流（地面），重開；16:43 短飛 1.9 分鐘；17:06 飛 8.1 分鐘：地圖內 99%、有目標 95%、10 個目標到達 6 個（多數超過 30 秒）；起飛前 GPS 不合格，一張椅子變成 4 個 landmark → 合併距離改 3.0 m；方向提示與機頭一致 | — |
-| 2026-12-23 | 1 | 12:41（GPS 不合格）4 張椅子 = 4 個 landmark，氣壓計高度漂到 +2.4 m → GPS 飛行忽略高度；14:46 規劃器卡住 51 秒 → 邊界計算改獨立執行緒；16:08 飛 8.5 分鐘：有目標 89%、17 個目標到達 7 個（30 秒內 3 個）、8 個 landmark（1 重影、2 個帳篷誤判）、SLC 權重太低沒出現紫色目標、第 713 秒 RTL | [FCU_ODOM_FLIGHT_TEST_REPORT_20261223.md](FCU_ODOM_FLIGHT_TEST_REPORT_20261223.md) |
+| 2026-12-23 | 1 | 12:41（GPS 不合格）4 張椅子 = 4 個 landmark，氣壓計高度漂到 +2.4 m → GPS 飛行忽略高度；14:46 規劃器卡住 51 秒 → 邊界計算改獨立執行緒；16:08 飛 8.5 分鐘：有目標 89%、17 個目標到達 7 個（30 秒內 3 個）、8 個 landmark（1 重影、2 個帳篷誤判）、SLC 權重太低沒出現紫色目標、第 713 秒 RTL | [FCU_ODOM_FLIGHT_TEST_REPORT_20261223.md](reports/flight/FCU_ODOM_FLIGHT_TEST_REPORT_20261223.md) |
