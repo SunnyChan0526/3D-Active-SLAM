@@ -25,7 +25,7 @@
 
 | 步驟 | 做什麼 | 過關條件 | 狀態 |
 |---|---|---|---|
-| 1 | 在 Jetson 編譯 `exploration_manager`，用 `--redetect` 重播 12-23 的 14:46 和 16:08 | 編譯成功；landmark 對得上場上的物件，帳篷的 2 個誤判消失；有出現 SLC 目標 | 🟡 12-29：編譯成功；帳篷偵測全部擋掉（但要用 0.3，launch 預設的 0.5 會擋掉全部）；14:46 出現 1 個 SLC 目標；**landmark 還對不上**：兩趟都有同一張椅子被建兩次，原因是 GPS 漂移（[CHANGES](reports/flight/CHANGES_AFTER_FLIGHT_20261223.md) 第 7 項） |
+| 1 | 在 Jetson 編譯 `exploration_manager`，用 `--redetect` 重播 12-23 的 14:46 和 16:08 | 編譯成功；landmark 對得上場上的物件，帳篷的 2 個誤判消失；有出現 SLC 目標 | 🟡 12-29：編譯成功；帳篷那一帶沒有深度，本來就不會變成 landmark，遠處檢查（`min_near_ratio`）預設改回 0，和作者相同；14:46 出現 1 個 SLC 目標；**landmark 還對不上**：兩趟都有同一張椅子被建兩次，原因是 GPS 漂移（[CHANGES](reports/flight/CHANGES_AFTER_FLIGHT_20261223.md) 第 7 項） |
 | 2 | 地面測試：拆螺旋槳、不解鎖，`start_fcu_flight.sh --handheld` | 看得到綠點；真椅子沒有被遠處檢查擋掉；到達後下一個目標不會馬上被換掉 | ⬜ |
 | 3 | 手動飛行（階段 1） | 下面階段 1 的第 1～7 條全部達成 | 🟡 進行中 |
 | 4 | 開發 GPS 自主飛行的 launch（階段 2「開始前要先做的開發」） | launch 能啟動，規劃器的指令送得到 bridge | ⬜ 還沒有 |

@@ -15,7 +15,7 @@
   <arg name="slc_ig_weight" default="100.0"/>
   <arg name="redetect" default="false"/>
   <arg name="keep_goal" default="true"/>
-  <arg name="min_near_ratio" default="0.5"/>
+  <arg name="min_near_ratio" default="0.0"/>  <!-- same as fcu_odom_mapping.launch -->
   <param name="/process_cloud_node/min_near_ratio" value="$(arg min_near_ratio)"/>
   <param name="/use_sim_time" value="true"/>
 
