@@ -24,6 +24,7 @@
 | 2026-12-16 | [FCU_ODOM_FLIGHT_TEST_REPORT_20261216.md](reports/flight/FCU_ODOM_FLIGHT_TEST_REPORT_20261216.md) | 照「每次飛行前」檢查起飛 |
 | 2026-12-23 | [FCU_ODOM_FLIGHT_TEST_REPORT_20261223.md](reports/flight/FCU_ODOM_FLIGHT_TEST_REPORT_20261223.md) | 三趟飛行；卡頓修正、landmark 重複 |
 | 2026-12-23 之後 | [CHANGES_AFTER_FLIGHT_20261223.md](reports/flight/CHANGES_AFTER_FLIGHT_20261223.md) | 12-23 之後的修改、重播結果、GPS 漂移造成重複 landmark |
+| 2026-12-29 | [GPS_DRIFT_ANALYSIS_20261229.md](reports/flight/GPS_DRIFT_ANALYSIS_20261229.md) | 所有 GPS 飛行 bag 的位置漂移比對：每次都漂，1 分鐘 1–4 m |
 
 12-22 的飛行沒有獨立報告，摘要在 [FLIGHT_STAGE_PLAN.md](FLIGHT_STAGE_PLAN.md) 最後的紀錄表。
 
@@ -40,5 +41,6 @@
 ## 新增文件時
 
 - 飛行報告：`reports/flight/FCU_ODOM_FLIGHT_TEST_REPORT_<YYYYMMDD>.md`，飛完後的修改紀錄：`reports/flight/CHANGES_AFTER_FLIGHT_<YYYYMMDD>.md`，並在 [FLIGHT_STAGE_PLAN.md](FLIGHT_STAGE_PLAN.md) 的紀錄表加一列。
+- 跨多次飛行的分析：`reports/flight/<主題>_ANALYSIS_<YYYYMMDD>.md`。
 - 手持報告：`reports/handheld/HANDHELD_<主題>_TEST_REPORT_<YYYYMMDD>.md`。
 - 新增後在上面的表格加一列。
