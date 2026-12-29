@@ -152,7 +152,8 @@ namespace ms_planner
         if (planner_manager_->line_tracker_status_ == 0) {
           // fd_->static_state_ = true;
           updateStartState(0.2);
-          if (planner_manager_->goTo(fd_->start_pt_(0), fd_->start_pt_(1), fd_->start_pt_(2), replan_next_yaw_, 0.0f, 0.0f, false, fd_->vio_odom_yaw_)) {
+          const Eigen::Vector3d anchor = rotateAnchor();
+          if (planner_manager_->goTo(anchor(0), anchor(1), anchor(2), replan_next_yaw_, 0.0f, 0.0f, false, fd_->vio_odom_yaw_)) {
             ROS_INFO("[INIT ROTATE] Rotate to target yaw directly.");
           }
         } else if (planner_manager_->line_tracker_status_ == 1) {
@@ -170,7 +171,8 @@ namespace ms_planner
         // rotate a fixed angle and transit to plan behavior
         if (planner_manager_->line_tracker_status_ == 0) {
           updateStartState(0.2);
-          if (planner_manager_->goTo(fd_->start_pt_(0), fd_->start_pt_(1), fd_->start_pt_(2), fd_->start_yaw_(0)+0.96, 0.0f, 0.0f, false, fd_->vio_odom_yaw_)) {
+          const Eigen::Vector3d anchor = rotateAnchor();
+          if (planner_manager_->goTo(anchor(0), anchor(1), anchor(2), fd_->start_yaw_(0)+0.96, 0.0f, 0.0f, false, fd_->vio_odom_yaw_)) {
             ROS_INFO("[INIT ROTATE] Rotate a fixed angle.");
           }
         } else if (planner_manager_->line_tracker_status_ == 1) {
@@ -882,10 +884,25 @@ namespace ms_planner
     fd_->have_odom_ = true;
   }
 
+  // Hover point for an INIT_ROTATE step. Each step used to hover at the current odometry, so the
+  // small offset left by every step became the next step's goal: in SITL (2026-12-29) 90 steps in
+  // place (an unreachable frontier) walked the vehicle 0.55 m into a table. Consecutive steps now
+  // keep the first step's point; a trajectory (EXEC_TRAJ) or a vehicle more than 0.5 m away from it
+  // starts a new one.
+  Eigen::Vector3d msExplorationFSM::rotateAnchor()
+  {
+    if (!rotate_anchor_valid_ || (fd_->start_pt_ - rotate_anchor_).norm() > 0.5) {
+      rotate_anchor_ = fd_->start_pt_;
+      rotate_anchor_valid_ = true;
+    }
+    return rotate_anchor_;
+  }
+
   void msExplorationFSM::transitState(EXPL_STATE new_state, string pos_call)
   {
     int pre_s = int(state_);
     state_ = new_state;
+    if (new_state == EXEC_TRAJ) rotate_anchor_valid_ = false;
     cout << "[" + pos_call + "]: from " + fd_->state_str_[pre_s] + " to " + fd_->state_str_[int(new_state)]
          << endl;
   }

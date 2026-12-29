@@ -240,6 +240,56 @@ public:
         }
         ROS_WARN("[GCOPTER] plan time: %lf", (ros::Time::now()-time2).toSec());
 
+        // Speed and corridor are only penalties, and any non-negative L-BFGS return is accepted,
+        // so an unconverged result can break both: in SITL (2026-12-29) trajectories reached
+        // 1.12 m/s with MaxVelMag 0.5 and went down to 0.5 m through a dilated floor. Reject
+        // those. The start may lie inside the dilated map (vehicle within the margin); only
+        // re-entering it after leaving counts. The corridor's faces run through the dilated
+        // voxels' surface points, so a valid trajectory can lie up to about a voxel inside the
+        // dilated map: count a point only when it is more than 2 voxels deep (no free voxel
+        // within 2 voxels along any axis), which still keeps DilateRadius - 2 voxels.
+        const double d = 2.0 * voxelMap.getScale();
+        auto deep = [&](const Eigen::Vector3d &p) {
+            if (!voxelMap.query(p)) return false;
+            for (int a = 0; a < 3; ++a)
+                for (int sgn = -1; sgn <= 1; sgn += 2)
+                {
+                    Eigen::Vector3d q = p;
+                    q(a) += sgn * d;
+                    if (!voxelMap.query(q)) return false;
+                }
+            return true;
+        };
+        if (traj.getPieceNum() > 0)
+        {
+            const double vmax = traj.getMaxVelRate();
+            if (vmax > 1.3 * config.maxVelMag)
+            {
+                ROS_WARN("[GCOPTER] Rejected: max speed %.2f m/s > 1.3 x %.2f", vmax, config.maxVelMag);
+                traj.clear();
+                return false;
+            }
+            const double T = traj.getTotalDuration();
+            bool left_start = !deep(Eigen::Vector3d(startPVA.col(0)));
+            for (double t = 0.0; t <= T; t += 0.05)
+            {
+                const Eigen::Vector3d p = traj.getPos(t);
+                const bool blocked = deep(p);
+                if (!left_start)
+                {
+                    left_start = !blocked;
+                    continue;
+                }
+                if (blocked)
+                {
+                    ROS_WARN("[GCOPTER] Rejected: goes deep into the obstacle margin at (%.2f %.2f %.2f), t %.1f of %.1f s",
+                             p(0), p(1), p(2), t, T);
+                    traj.clear();
+                    return false;
+                }
+            }
+        }
+
         ROS_INFO("[GCOPTER] Got a trajectory with %d pieces.", traj.getPieceNum());
 
         if (traj.getPieceNum() > 0)

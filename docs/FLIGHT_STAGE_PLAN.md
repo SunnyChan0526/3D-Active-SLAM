@@ -28,8 +28,8 @@
 | 1 | 在 Jetson 編譯 `exploration_manager`，用 `--redetect` 重播 12-23 的 14:46 和 16:08 | 編譯成功；landmark 對得上場上的物件，帳篷的 2 個誤判消失；有出現 SLC 目標 | 🟡 12-29：編譯成功；帳篷那一帶沒有深度，本來就不會變成 landmark，遠處檢查（`min_near_ratio`）預設改回 0，和作者相同；14:46 出現 1 個 SLC 目標；**landmark 還對不上**：兩趟都有同一張椅子被建兩次，原因是 GPS 漂移（[CHANGES](reports/flight/CHANGES_AFTER_FLIGHT_20261223.md) 第 7 項） |
 | 2 | 地面測試：拆螺旋槳、不解鎖，`start_fcu_flight.sh --handheld` | 看得到綠點；真椅子沒有被遠處檢查擋掉；到達後下一個目標不會馬上被換掉 | ⬜ |
 | 3 | 手動飛行（階段 1） | 下面階段 1 的第 1～7 條全部達成 | 🟡 進行中 |
-| 4 | 開發 GPS 自主飛行的 launch（階段 2「開始前要先做的開發」） | launch 能啟動，規劃器的指令送得到 bridge | ⬜ 還沒有 |
-| 5 | 模擬器測試（階段 2a） | 3 次完整探索沒有出錯，安全行為都測過 | ⬜ |
+| 4 | 開發 GPS 自主飛行的 launch（階段 2「開始前要先做的開發」） | launch 能啟動，規劃器的指令送得到 bridge | ✅ 12-29：`setup/fcu_odom_autonomous.launch`，SITL 裡指令送到飛控、座標換算誤差 0.03–0.06 m |
+| 5 | 模擬器測試（階段 2a） | 3 次完整探索沒有出錯，安全行為都測過 | 🟡 12-29：安全行為和速度上限全部通過（[setup/sitl_gps](../setup/sitl_gps/README.md)）；**完整探索還沒連續 3 次通過**：規劃器在有障礙物的房間裡會把目標選在障礙物旁、卡在原地旋轉時慢慢靠近障礙物，已修了 11 個問題，最後一輪仍有一次離柱子 0.08 m |
 | 6 | 實機自主飛行（階段 2b）：懸停 → 單點 → 短程探索 | 見階段 2b | ⬜ |
 
 步驟 4、5 不需要實機，可以和步驟 1～3 同時準備；步驟 6 要等前面全部通過，而且下面的問題都解決。
@@ -114,13 +114,15 @@
 
 **要驗證：** 規劃器 → 軌跡追蹤 → `ardupilot_bridge` → GUIDED 這條控制鏈，在定位穩定（GPS）的情況下能安全執行。
 
-### 開始前要先做的開發（目前沒有）
+### 開始前要先做的開發（12-29 完成：`setup/fcu_odom_autonomous.launch`）
 - 新增一個 launch：`fcu_odom_mapping.launch` 的感測與規劃部分 ＋ `kr_ardupilot_bridge/launch/control.launch`（trackers、`tracker_services.py`、bridge），規劃器 `planning_only:=false`。
   - EKF 繼續用 GPS，bridge **不送** `vision_pose`（GPS 模式下送假 VINS 回 EKF 會形成迴圈）。
   - bridge 的 vision 新鮮度檢查改看 `fcu_odom_as_vins` 的輸出。
 - GPS 誤差約 1～2 m，避障安全距離要加大，或只在空曠場地、遠離障礙物時自主飛。
+- 12-29 做好的：bridge 加 `frame:=fcu_origin`（規劃器的座標原點在起飛點、方向跟相機，和飛控的 ENU 不同，bridge 換回去）、只在 GUIDED 送、擋下指令時先送 1 秒「停在原地」。細節見 [kr_ardupilot_bridge README](../src/kr_3d_active_ms_slam/kr_mav_control/interfaces/kr_ardupilot_bridge/README.md) 和 [setup/sitl_gps/README.md](../setup/sitl_gps/README.md)。
 
 ### 2a｜SITL（不上飛機）
+做法和結果：[setup/sitl_gps/README.md](../setup/sitl_gps/README.md)。
 1. 用 SITL ＋ 假影像（或錄好的 bag）跑完整流程，**至少 3 次完整探索**沒有出錯。
 2. 以下安全行為都測過且符合 README「Safety behaviour」：
    - 切出 GUIDED 立刻停止送指令，飛控接手。
@@ -138,6 +140,12 @@
    - 實際位置與軌跡指令的誤差中位數 ≤ 0.5 m（GPS 下的估計值）。
    - 沒有任何指令超出 geofence。
 4. 實機測一次「切出 GUIDED 立刻接手」。
+
+**2a 發現、2b 要照做的（12-29）：**
+- 接手後如果飛離 0.7 m 以上，trackers_manager 的安全機制會鎖住，切回 GUIDED 也不能再自主飛：**接手就降落、重開 launch**。
+- 限速靠規劃器的 `max_vel`（0.5）；`WPNAV_SPEED` 管不到 GUIDED，bridge 的 `max_speed` 只限前饋速度，SITL 地速短暫到 1.0 m/s。單點移動時看地速。
+- 避障距離：軌跡最佳化原本只離障礙物 0–0.25 m（SITL 擦到箱子），`fcu_odom_autonomous.launch` 改成至少 0.5 m（`obstacle_margin` 0.75）。加上 GPS 誤差 1～2 m，2b 仍只在空曠場地飛。
+- `mapper_flight.yaml` 的高度上限 4 m，相機看不到天花板或高處的 frontier 時探索不會結束；起飛前先決定上限（例如 geofence 的上限），或飛手看 frontier 數不再減少就接手。
 
 ### 退回條件
 - 任何一次飛手非預期接手 → 查清楚原因（規劃、追蹤、GPS），修正後從 2b-1 重新來。

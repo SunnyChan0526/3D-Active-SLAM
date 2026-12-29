@@ -14,6 +14,13 @@
   <!-- Geofence in the VINS world frame (start pose = origin, start heading = +Y, up = +Z). -->
   <arg name="geofence_min" default="[-3.0, -3.0, 0.0]"/>
   <arg name="geofence_max" default="[3.0, 3.0, 1.5]"/>
+  <!-- Send setpoints only in this flight mode ('' = any). -->
+  <arg name="required_mode" default="GUIDED"/>
+  <!-- vision: VINS feeds EKF3 (VINS world = FC frame). fcu_origin: GPS mode, convert setpoints
+       from fcu_odom_as_vins' world back to the FC frame with its ~origin topic. -->
+  <arg name="frame" default="vision"/>
+  <arg name="origin_topic" default="/fcu_odom_as_vins/origin"/>
+  <arg name="camera_offset" default="[0.0, 0.0, 0.0]"/>
 
   <include if="$(arg start_mavros)" file="$(find mavros)/launch/apm.launch">
     <arg name="fcu_url" value="$(arg fcu_url)"/>
@@ -31,6 +38,10 @@
     <param name="use_accel" value="$(arg use_accel)"/>
     <param name="max_speed" value="$(arg max_speed)"/>
     <param name="max_jump" value="$(arg max_jump)"/>
+    <param name="required_mode" value="$(arg required_mode)"/>
+    <param name="frame" value="$(arg frame)"/>
+    <param name="origin_topic" value="$(arg origin_topic)"/>
+    <rosparam param="camera_offset" subst_value="true">$(arg camera_offset)</rosparam>
     <rosparam param="geofence_min" subst_value="true">$(arg geofence_min)</rosparam>
     <rosparam param="geofence_max" subst_value="true">$(arg geofence_max)</rosparam>
   </node>

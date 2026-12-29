@@ -11,6 +11,7 @@
 
   <arg name="max_vel"/>
   <arg name="max_acc"/>
+  <arg name="traj_max_vel" default=""/>
 
   <arg name="waypoints_topic"/>
   <arg name="tracker_topic"/>
@@ -39,7 +40,11 @@
   <node pkg="exploration_manager" name="exploration_node" type="exploration_node" output="screen" >
     <rosparam file="$(arg mapper_config)" ns="map_ros"/>
     <rosparam file="$(arg traj_planner_config)" command="load"/>
-    
+    <!-- traj_max_vel (if set) overrides GCOPTER's MaxVelMag from the yaml. Until 2026-12-29 only
+         the yaml set it (1.0 in gcopter_real_robot.yaml), so drone-mode trajectories reached
+         1.0 m/s with max_vel 0.5 (SITL). real_robot_planning_sunny.launch passes max_vel. -->
+    <param if="$(eval arg('traj_max_vel') != '')" name="MaxVelMag" value="$(arg traj_max_vel)" type="double"/>
+
     <param name="debug_print" value="false" type="bool" />
     
     <remap from ="/odom_slam" to="$(arg slam_odom_topic)"/>

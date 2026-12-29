@@ -13,6 +13,11 @@ node reproduces VINS' conventions exactly:
     initialises (so the camera initially looks along +y)
   - twist.linear in the world frame (MAVROS gives it in the body frame)
 
+Output ~origin (geometry_msgs/PoseStamped, latched, frame 'fcu_local'): where this world
+sits in the FC's local ENU frame, position = camera position at the origin, yaw = heading of
+world +x. ardupilot_bridge (frame:=fcu_origin) uses it to send GUIDED setpoints back in the
+FC's frame in GPS autonomous flight (setup/fcu_odom_autonomous.launch).
+
 Input: ~input = /mavros/local_position/odom (ENU, body FLU). Needs an EKF position,
 i.e. GPS lock outdoors. Accuracy is the FC's (GPS ~1 m), so maps will be coarser
 than with VINS; this is for running the stack, not for map quality.
@@ -26,6 +31,7 @@ import math
 import rospy
 from mavros_msgs.msg import State
 from mavros_msgs.srv import StreamRate
+from geometry_msgs.msg import PoseStamped
 from nav_msgs.msg import Odometry
 from kr_ardupilot_bridge import frames
 
@@ -43,6 +49,7 @@ class FcuOdomAsVins(object):
         self.origin = None   # (p0 camera position ENU, R_vins_enu)
         self.pub_odom = rospy.Publisher('~odometry', Odometry, queue_size=10, tcp_nodelay=True)
         self.pub_prop = rospy.Publisher('~imu_propagate', Odometry, queue_size=10, tcp_nodelay=True)
+        self.pub_origin = rospy.Publisher('~origin', PoseStamped, queue_size=1, latch=True)
         # Origin at take-off: publish nothing until the vehicle is first armed, then latch
         # the origin on the next pose (kept across disarm/re-arm). The planner's map box is
         # relative to the origin, and the FC's EKF can jump tens of metres after power-up;
@@ -88,6 +95,13 @@ class FcuOdomAsVins(object):
             self.origin = (p_cam, rot_z(-yaw0))
             rospy.loginfo('fcu_odom_as_vins: origin ENU (%.2f %.2f %.2f), camera right axis heading %.1f deg'
                           % (p_cam + (math.degrees(yaw0),)))
+            o_msg = PoseStamped()
+            o_msg.header.stamp = msg.header.stamp
+            o_msg.header.frame_id = 'fcu_local'
+            o_msg.pose.position.x, o_msg.pose.position.y, o_msg.pose.position.z = p_cam
+            o_msg.pose.orientation.z = math.sin(yaw0 / 2.0)
+            o_msg.pose.orientation.w = math.cos(yaw0 / 2.0)
+            self.pub_origin.publish(o_msg)
         p0, r_v = self.origin
         pv = frames.rotate_vec(r_v, (p_cam[0] - p0[0], p_cam[1] - p0[1], p_cam[2] - p0[2]))
         q = frames.matrix_to_quat(frames.matmul(r_v, r_opt))

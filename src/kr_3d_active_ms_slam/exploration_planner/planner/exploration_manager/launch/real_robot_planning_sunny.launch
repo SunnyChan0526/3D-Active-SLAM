@@ -74,6 +74,8 @@
     <arg name="service_transition_topic" value="$(arg service_transition_topic)"/>
 
     <arg name="max_vel" value="$(arg max_vel)"/>
+    <!-- Trajectory speed limit = max_vel (default 1.0 = gcopter_real_robot.yaml's value). -->
+    <arg name="traj_max_vel" value="$(arg max_vel)"/>
     <arg name="max_acc" value="$(arg max_acc)"/>
 
   </include>

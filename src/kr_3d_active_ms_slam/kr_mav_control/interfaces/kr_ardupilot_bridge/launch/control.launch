@@ -13,6 +13,9 @@
   <arg name="bridge_max_speed" default="0.6"/>
   <arg name="geofence_min" default="[-3.0, -3.0, 0.2]"/>
   <arg name="geofence_max" default="[3.0, 3.0, 1.5]"/>
+  <arg name="bridge_frame" default="vision"/>
+  <arg name="camera_offset" default="[0.0, 0.0, 0.0]"/>
+  <arg name="required_mode" default="GUIDED"/>
 
   <group ns="$(arg mav_name)">
     <node pkg="nodelet" type="nodelet" name="trackers_manager"
@@ -42,5 +45,8 @@
     <arg name="max_speed" value="$(arg bridge_max_speed)"/>
     <arg name="geofence_min" value="$(arg geofence_min)"/>
     <arg name="geofence_max" value="$(arg geofence_max)"/>
+    <arg name="frame" value="$(arg bridge_frame)"/>
+    <arg name="camera_offset" value="$(arg camera_offset)"/>
+    <arg name="required_mode" value="$(arg required_mode)"/>
   </include>
 </launch>

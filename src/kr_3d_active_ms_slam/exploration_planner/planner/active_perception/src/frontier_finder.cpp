@@ -706,6 +706,23 @@ void FrontierFinder::getPathForRefinedTour(
   vector<list<Frontier>::iterator> frontier_indexer;
   for (auto it = planning_frontiers_.begin(); it != planning_frontiers_.end(); ++it)
     frontier_indexer.push_back(it);
+  // Every "ftrN" must name a planning frontier and, followed by another frontier, one of its
+  // paths; otherwise stop with an error instead of indexing past the end (exploration_node
+  // segfaulted here in drone-mode SITL on 2026-12-29 when a stale COP result was applied).
+  for (size_t i = 0; i < refined_sequence.size(); ++i) {
+    if (refined_sequence[i].rfind("ftr", 0) != 0) continue;
+    const int id = std::stoi(refined_sequence[i].substr(3));
+    bool ok = id >= 0 && size_t(id) < frontier_indexer.size() && !frontier_indexer[id]->viewpoints_.empty();
+    if (ok && i + 1 < refined_sequence.size() && refined_sequence[i + 1].rfind("ftr", 0) == 0) {
+      const int next = std::stoi(refined_sequence[i + 1].substr(3));
+      ok = next >= 0 && size_t(next) < frontier_indexer[id]->paths_.size();
+    }
+    if (!ok) {
+      ROS_ERROR_STREAM("[getPathForRefinedTour] " << refined_sequence[i] << " does not match the "
+                       << frontier_indexer.size() << " planning frontiers; no path.");
+      return;
+    }
+  }
   // Compute the path from current pos to the first frontier
   vector<Vector3d> segment;
 

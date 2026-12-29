@@ -149,6 +149,10 @@ private:
 
   int stopping_counter = 1;
   bool random_rotate_ = false;
+  // INIT_ROTATE hover point, kept over consecutive rotations (see rotateAnchor()).
+  Eigen::Vector3d rotate_anchor_;
+  bool rotate_anchor_valid_ = false;
+  Eigen::Vector3d rotateAnchor();
   int closure_pano_counter = 2;
 
   // Active Loop Closure Stuff
