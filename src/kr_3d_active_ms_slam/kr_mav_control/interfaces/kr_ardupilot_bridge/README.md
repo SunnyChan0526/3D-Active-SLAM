@@ -13,13 +13,16 @@ has to be tuned.
 
 ## Safety behaviour
 - The bridge **never arms, takes off or changes mode**. The pilot arms and switches to GUIDED on the RC, and can switch back to LOITER, ALT_HOLD or STABILIZE at any time.
-- Setpoints are sent only when **all** of these hold. Otherwise nothing is sent and ArduPilot holds its last target:
+- Setpoints are sent only when **all** of these hold:
+  - the flight mode is GUIDED (`required_mode`; `''` = any mode), so the bridge goes quiet the moment the pilot switches out of GUIDED
   - `position_cmd` is newer than `cmd_timeout` (0.2 s)
   - vision is newer than `vision_timeout` (0.3 s, measured by arrival time, so VINS latency counts)
   - the target is inside `geofence_min`..`geofence_max`
   - the target is within `max_jump` (1.0 m) of the vehicle
   - every value is finite
-- Velocity and acceleration feed-forward are scaled down to `max_speed` (0.5 m/s) and `max_accel`.
+- **When forwarding stops in GUIDED, the bridge sends the last target with zero velocity for `hold_time` (1 s), then nothing.** ArduPilot does not simply hold after the last setpoint: with a velocity in it, GUIDED keeps moving the target along that velocity until `GUID_TIMEOUT` (3 s). In SITL (2026-12-29) a geofence refusal at 0.4 m/s still carried the vehicle 1.7 m past the fence before this was added. The hold target is forgotten when the mode leaves GUIDED, so switching back never flies the vehicle to an old point.
+- `trackers_manager` has its own check: when the command is more than 0.7 m from the odometry it switches to its stopping policy and then **refuses every transition until it is restarted** (`hover` fails with "Critical safety entered"). It trips before the bridge's 1 m jump check. After a pilot takeover in which the vehicle moved more than 0.7 m, autonomy cannot be resumed: land and restart the launch.
+- Velocity and acceleration feed-forward are scaled down to `max_speed` (0.5 m/s) and `max_accel`. This caps the feed-forward only: when the position target runs ahead the vehicle can go faster (1.03 m/s in SITL with `WPNAV_SPEED` 60). The planner's own limit (`max_vel`, which since 2026-12-29 also sets GCOPTER's `MaxVelMag`) keeps normal flight slow.
 - Acceleration feed-forward is off by default (`use_accel:=false`).
 - The reason for the current state is published on `~status` and logged whenever it changes.
 
@@ -91,6 +94,15 @@ First real flight on 2026-12-09:
 - The origin was then set on the first pose. It ended up about 35 m from the take-off point, either from EKF movement after power-up or from the vehicle being carried. The whole flight was outside the planner's map box, so there was no map and no planner output.
 - Since then, the origin is latched at arming. SITL check: 0 messages before arming, the first pose after arming is (0, 0, 0), and after a 2 m takeoff the pose is (−0.03, 0.03, 1.99).
 
+### Autonomous exploration on GPS (stage 2): `setup/fcu_odom_autonomous.launch`
+Sensing as in `fcu_odom_mapping.launch` (no VINS, `fcu_odom_as_vins.py`), control as in `flight_ardupilot.launch` (planner `planning_only:=false`, `control.launch`). The EKF keeps GPS.
+- The bridge runs with `frame:=fcu_origin` and `forward_vision:=false`. The planner and trackers work in `fcu_odom_as_vins`' world (origin = camera at the first arming, x = camera right axis then), not the FC's local ENU frame. `fcu_odom_as_vins` publishes that origin on `~origin` (latched), and the bridge converts each setpoint back with it and `camera_offset` (`logic.vins_to_fcu`). Nothing is sent before the origin arrives. Sending vision_pose would feed the FC its own GPS pose back, so it is off.
+- Freshness is checked on `fcu_odom_as_vins`' output (`/vins_estimator/odometry_body`).
+- Defaults: planner `max_vel` 0.5, bridge `max_speed` 0.6, geofence x ±5 m, y −2..8 m, z 0.5..2.5 m, goals 1.0–2.0 m high.
+- Obstacle margins: GCOPTER's corridor ignores the map's `inflation_xy` and grows the raw occupancy by `DilateRadius` in whole voxels (default 0.2 m = 1 voxel, which left 0.09 m to a box in SITL). This launch sets `DilateRadius` 0.75 (`obstacle_margin`, at least 0.5 m), `inflation_xy` 0.5, and a no-flight zone below the take-off height as a floor.
+- Procedure: GPS check; pilot arms and takes off in LOITER, switches to GUIDED; `rosservice call /quadrotor/tracker_services/hover`; `rosservice call /quadrotor/tracker_services/start_exploration`. Switch out of GUIDED to take over (then land and restart, see the tracker safety above).
+- SITL (stage 2a): `setup/sitl_gps/README.md`. A fake depth camera renders a simulated room from the pose; the tests check the frame conversion with a 30° home heading, the mode gate, geofence, jump and stale-input stops, speed, three full explorations and a planner crash.
+
 ### Drone-mode exploration: `setup/flight_ardupilot.launch`
 Starts the camera, VINS and the SLAM stack; the planner with `planning_only:=false`; and `launch/control.launch`, which runs:
 - `trackers_manager`, using VINS `imu_propagate` as odometry
@@ -142,7 +154,7 @@ Image: `docker/Dockerfile.mavros` builds `activeslam:noetic-mavros`, which adds 
 ## Tests
 - `python3 test/test_logic.py`: decision logic, no ROS needed.
 - `python3 test/test_frames.py`: VINS optical → body conversion, including a tilted mount, with no ROS needed.
-- `test/ros_smoke_test.py`: fake VINS and position commands against a running bridge. It checks the content of the setpoints, the geofence, the jump limit, and that sending stops when vision or commands are lost.
+- `test/ros_smoke_test.py` (start the bridge with `_required_mode:=''`, there is no FC): fake VINS and position commands against a running bridge. It checks the content of the setpoints, the geofence, the jump limit, and that sending stops when vision or commands are lost.
 - `test/sitl_flight_test.py`: ArduCopter SITL. It flies a 0.8 m square through the bridge and checks the geofence refusal, the 2 m jump refusal, and that the vehicle holds when commands stop.
   - SITL uses simulated GPS, so this test covers the command path only, not VINS → EKF3.
   - Passed on 2026-12-08 with Copter-4.5 SITL: waypoint errors 0.01–0.05 m, drift 0.01–0.02 m in the refusal and hold checks.
@@ -233,5 +245,5 @@ Image: `docker/Dockerfile.mavros` builds `activeslam:noetic-mavros`, which adds 
    1. **Props off.** Carry the vehicle around a 2 m square and turn it 90°. `/mavros/local_position/pose` should follow `/vins_estimator/odometry`. Unplug the camera or stop VINS, and the EKF failsafe should trigger.
    2. **Low LOITER on a tether.** LOITER uses EKF position only, with no companion commands.
    3. **GUIDED**: call `hover`, then a short LineTracker goal.
-2. **The full planner in drone mode has not flown in SITL.** Only `control.launch` was tested; the planner needs the camera and VINS.
+2. **The full planner in drone mode has flown only in GPS SITL** (`setup/sitl_gps`, 2026-12-29), with a fake depth camera and no semantics. That found and fixed a planner crash (stale COP result, `getPathForRefinedTour`) and the ignored speed limit. Not yet with VINS (`flight_ardupilot.launch`).
 3. **Hardware.** Kalibr camera–IMU calibration on the airframe, and a vibration-damped camera mount.

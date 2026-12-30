@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """ROS smoke test: feed fake VINS odometry and PositionCommand to a running
 ardupilot_bridge and check what it sends to MAVROS. Needs a ROS master and the
-bridge started with ~odom:=/fake/odom ~position_cmd:=/fake/position_cmd."""
+bridge started with ~odom:=/fake/odom ~position_cmd:=/fake/position_cmd _required_mode:=''
+(no FC here, so no GUIDED mode)."""
 import sys
 import rospy
 from geometry_msgs.msg import PoseStamped

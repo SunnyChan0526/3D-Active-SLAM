@@ -42,12 +42,16 @@ def _scale(vec, limit):
     return tuple(v * limit / n for v in vec)
 
 
-def decide(now, cmd, cmd_stamp, vehicle_pos, vision_stamp, limits):
+def decide(now, cmd, cmd_stamp, vehicle_pos, vision_stamp, limits, mode=None, required_mode=None):
     """Return (target, reason). target is None when nothing may be sent.
 
     cmd: dict with 'pos', 'vel', 'acc' (3-tuples) and 'yaw' (rad, ENU).
     vehicle_pos: latest vision position (3-tuple) or None.
+    required_mode: if set (e.g. 'GUIDED'), nothing is sent unless mode equals it, so the
+    bridge goes quiet as soon as the pilot switches out of GUIDED.
     """
+    if required_mode and mode != required_mode:
+        return None, 'mode %s, not %s: not sending' % (mode or '?', required_mode)
     if cmd is None:
         return None, 'no position_cmd yet'
     if now - cmd_stamp > limits.cmd_timeout:
@@ -72,3 +76,37 @@ def decide(now, cmd, cmd_stamp, vehicle_pos, vision_stamp, limits):
         'acc': _scale(cmd['acc'], limits.max_accel),
         'yaw': cmd['yaw'],
     }, 'ok'
+
+
+def _rot_z(a, v):
+    c, s = math.cos(a), math.sin(a)
+    return (c * v[0] - s * v[1], s * v[0] + c * v[1], v[2])
+
+
+def wrap_angle(a):
+    return math.atan2(math.sin(a), math.cos(a))
+
+
+def vins_to_fcu(target, origin_pos, origin_yaw, camera_offset=(0.0, 0.0, 0.0)):
+    """Convert a target from the VINS-like world of fcu_odom_as_vins to the FC's local ENU frame.
+
+    GPS mode (fcu_odom_as_vins.py): the planner and trackers work in a world whose origin is
+    the camera position at take-off and whose x axis is the camera's right axis at take-off,
+    while ArduPilot's GUIDED setpoints are in its own local ENU frame (EKF origin, x east).
+      p_enu_camera = Rz(origin_yaw) * p_vins + origin_pos
+    origin_pos and origin_yaw come from fcu_odom_as_vins' ~origin topic.
+    The tracked position is the camera's; the setpoint is the vehicle's, so camera_offset
+    (body FLU, metres, as given to fcu_odom_as_vins) is removed using the target yaw
+    (tilt ignored: a few centimetres for a small offset).
+    target: dict with 'pos', 'vel', 'acc' (3-tuples) and 'yaw' (yaw of body x, rad).
+    """
+    yaw = wrap_angle(target['yaw'] + origin_yaw)
+    p_cam = _rot_z(origin_yaw, target['pos'])
+    off = _rot_z(yaw, camera_offset)
+    pos = tuple(p_cam[i] + origin_pos[i] - off[i] for i in range(3))
+    return {
+        'pos': pos,
+        'vel': _rot_z(origin_yaw, target['vel']),
+        'acc': _rot_z(origin_yaw, target['acc']),
+        'yaw': yaw,
+    }

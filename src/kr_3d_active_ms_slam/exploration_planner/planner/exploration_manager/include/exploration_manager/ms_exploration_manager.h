@@ -199,6 +199,11 @@ private:
   std::unordered_set<int> handheld_attempted_closure_ids_; // given as closure-only goal
   ros::Time handheld_last_tour_time_;
   size_t global_request_id_ = 0;
+  // Drone mode: one COP request at a time in INIT_PLAN (guarded by mutex_). Without it the FSM sent
+  // a new request every tick and a late result was applied to a newer frontier set (segfault in
+  // getPathForRefinedTour, SITL 2026-12-29).
+  bool drone_request_pending_ = false;
+  ros::Time drone_request_time_;
   std::pair<std::string, size_t> handheld_last_planned_token_;
   void beginHandheldPlanningAttempt();
 

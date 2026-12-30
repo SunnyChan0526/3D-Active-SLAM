@@ -1,0 +1,251 @@
+<launch>
+  <!-- Stage 2 (docs/FLIGHT_STAGE_PLAN.md): autonomous exploration on GPS, no VINS.
+
+       Sensing as in fcu_odom_mapping.launch (fcu_odom_as_vins.py turns the FC's GPS/compass EKF
+       pose into VINS-style odometry, origin at the first arming); control as in
+       flight_ardupilot.launch (planner planning_only=false -> trackers -> ardupilot_bridge ->
+       GUIDED). Differences from flight_ardupilot.launch:
+         - The EKF keeps GPS. The bridge does NOT send vision_pose (that would feed the FC its
+           own pose back) and checks the freshness of fcu_odom_as_vins' output instead.
+         - The planner's world is fcu_odom_as_vins' (origin at take-off, x = camera right axis at
+           take-off), not the FC's local frame, so the bridge converts setpoints back with
+           fcu_odom_as_vins' ~origin topic (bridge frame:=fcu_origin).
+         - Setpoints are sent only in GUIDED.
+
+       Nothing here arms, takes off or changes flight mode. Procedure:
+         1. GPS check (FLIGHT_STAGE_PLAN "每次飛行前"). Pilot arms (origin latched) and takes off in
+            LOITER to about 1.5 m, then switches to GUIDED: ArduPilot holds, the bridge sends nothing
+            until a tracker is active.
+         2. rosservice call /quadrotor/tracker_services/hover
+         3. rosservice call /quadrotor/tracker_services/start_exploration
+         Pilot switches out of GUIDED to take over at any time; the bridge then stops at once.
+
+       GPS is good to about 1-2 m: fly only in open areas, away from obstacles. The geofence
+       (start = origin, +y = camera forward at arming) is the bridge's; set ArduPilot's FENCE_* too.
+       SITL (stage 2a): setup/sitl_gps/README.md. -->
+  <arg name="mav_name" default="quadrotor"/>
+  <arg name="fcu_url" default="/dev/ttyACM0:115200"/>
+  <arg name="gcs_url" default=""/>
+  <arg name="camera_mount_rpy" default="[0.0, 0.0, 0.0]"/>
+  <arg name="camera_offset" default="[0.0, 0.0, 0.0]"/>
+
+  <!-- Conservative limits (stage 2b starts at 0.5 m/s). -->
+  <arg name="max_vel" default="0.5"/>
+  <arg name="max_acc" default="1.0"/>
+  <arg name="bridge_max_speed" default="0.6"/>
+  <arg name="geofence_min" default="[-5.0, -2.0, 0.5]"/>
+  <arg name="geofence_max" default="[5.0, 8.0, 2.5]"/>
+  <arg name="drift_compensation" default="true"/>
+
+  <arg name="start_camera" default="true"/>
+  <arg name="start_semantic" default="true"/>
+  <arg name="start_cloud" default="true"/>
+  <arg name="start_rviz" default="false"/>
+  <arg name="record" default="true"/>
+  <arg name="mapper_config" default="$(find exploration_manager)/config/mapper_flight.yaml"/>
+  <!-- Obstacle margin, used by everything below (see "Obstacle margins"). -->
+  <arg name="obstacle_margin" default="0.75"/>
+  <!-- Viewpoint / path-search / no-flight-zone margin, see "Obstacle margins" below. -->
+  <arg name="inflation_xy" default="$(eval float(arg('obstacle_margin')) + 0.1)"/>
+  <!-- Goals in a height band above the take-off point. The top is capped at the geofence top
+       less inflation_xy + 0.15 (the no-flight zone's margin, plus a voxel of slack): the top no-flight zone (below) is dilated in 3D by GCOPTER,
+       but viewpoints only keep inflation_xy sideways, so goals at 2.0 m under a 2.6 m fence were
+       accepted inside GCOPTER's margin and every trajectory from there was rejected (SITL
+       2026-12-30: 209 s hovering at z 2.06). -->
+  <arg name="handheld_height_limit" default="true"/>
+  <arg name="handheld_z_min" default="1.0"/>
+  <arg name="handheld_z_max" default="2.0"/>
+  <arg name="handheld_z_samples" default="3"/>
+  <!-- Same SLC / landmark settings as fcu_odom_mapping.launch (see the reasons there). -->
+  <arg name="slc_floor_height" default="10.0"/>
+  <arg name="data_association_distance" default="2.0"/>
+  <arg name="slc_cluster_distance" default="6.0"/>
+  <arg name="slc_ig_weight" default="100.0"/>
+  <arg name="min_near_ratio" default="0.0"/>
+  <param name="/process_cloud_node/min_near_ratio" value="$(arg min_near_ratio)"/>
+
+  <!-- GPS pose as VINS (optical frame, origin at the first arming) + its ~origin for the bridge. -->
+  <node pkg="kr_ardupilot_bridge" type="fcu_odom_as_vins.py" name="fcu_odom_as_vins" output="screen">
+    <rosparam param="camera_mount_rpy" subst_value="true">$(arg camera_mount_rpy)</rosparam>
+    <rosparam param="camera_offset" subst_value="true">$(arg camera_offset)</rosparam>
+    <param name="origin_on_arm" value="true"/>
+    <remap from="~input" to="/mavros/local_position/odom"/>
+    <remap from="~odometry" to="/vins_estimator/odometry"/>
+    <remap from="~imu_propagate" to="/vins_estimator/imu_propagate"/>
+  </node>
+
+  <!-- Body-frame (FLU) copies for the trackers, tracker_services, bridge and planner, as in
+       flight_ardupilot.launch. -->
+  <node pkg="kr_ardupilot_bridge" type="vins_body_odom.py" name="vins_body_odom" output="screen">
+    <param name="sensor_frame" value="optical"/>
+    <rosparam param="mount_rpy" subst_value="true">$(arg camera_mount_rpy)</rosparam>
+    <remap from="~input" to="/vins_estimator/odometry"/>
+    <remap from="~output" to="/vins_estimator/odometry_body"/>
+  </node>
+  <node pkg="kr_ardupilot_bridge" type="vins_body_odom.py" name="vins_body_propagate" output="screen">
+    <param name="sensor_frame" value="optical"/>
+    <rosparam param="mount_rpy" subst_value="true">$(arg camera_mount_rpy)</rosparam>
+    <remap from="~input" to="/vins_estimator/imu_propagate"/>
+    <remap from="~output" to="/vins_estimator/imu_propagate_body"/>
+  </node>
+
+  <include file="$(dirname)/all_legacy_planning_only.launch">
+    <arg name="start_vins" value="false"/>
+    <arg name="start_planner" value="false"/>
+    <arg name="start_camera" value="$(arg start_camera)"/>
+    <arg name="start_semantic" value="$(arg start_semantic)"/>
+    <arg name="start_cloud" value="$(arg start_cloud)"/>
+    <arg name="start_rviz" value="$(arg start_rviz)"/>
+    <arg name="handheld_auto" value="false"/>
+    <arg name="mapper_config" value="$(arg mapper_config)"/>
+    <arg name="slc_floor_height" value="$(arg slc_floor_height)"/>
+    <arg name="data_association_distance" value="$(arg data_association_distance)"/>
+    <arg name="slc_cluster_distance" value="$(arg slc_cluster_distance)"/>
+    <arg name="slc_ig_weight" value="$(arg slc_ig_weight)"/>
+  </include>
+
+  <!-- Planner in drone mode, wired to this vehicle's trackers. -->
+  <include file="$(find exploration_manager)/launch/real_robot_planning_sunny.launch">
+    <arg name="planning_only" value="false"/>
+    <arg name="handheld_auto" value="false"/>
+    <arg name="drift_compensation" value="$(arg drift_compensation)"/>
+    <arg name="vio_odom_topic" value="/vins_estimator/odometry_body"/>
+    <arg name="mapper_config" value="$(arg mapper_config)"/>
+    <arg name="handheld_height_limit" value="$(arg handheld_height_limit)"/>
+    <arg name="handheld_z_min" value="$(arg handheld_z_min)"/>
+    <arg name="handheld_z_max" value="$(eval min(float(arg('handheld_z_max')), eval(arg('geofence_max'))[2] - float(arg('inflation_xy')) - 0.15))"/>
+    <arg name="handheld_z_samples" value="$(arg handheld_z_samples)"/>
+    <arg name="waypoints_topic" value="/$(arg mav_name)/waypoints"/>
+    <arg name="tracker_topic" value="/$(arg mav_name)/trackers_manager/poly_tracker/PolyTracker/goal"/>
+    <arg name="srv_name" value="/$(arg mav_name)/tracker_services/poly_tracker"/>
+    <arg name="line_tracker_topic" value="/$(arg mav_name)/trackers_manager/line_tracker_min_jerk/LineTracker"/>
+    <arg name="service_transition_topic" value="/$(arg mav_name)/trackers_manager/transition"/>
+    <arg name="max_vel" value="$(arg max_vel)"/>
+    <arg name="max_acc" value="$(arg max_acc)"/>
+  </include>
+
+  <!-- Obstacle margins. The trajectory optimiser (GCOPTER) does not use the map's inflation_xy:
+       it takes the raw occupancy and grows it by DilateRadius, rounded up to whole voxels
+       (gcopter_real_robot.yaml: 0.2 -> 1 voxel of 0.25 m). Depending on where an obstacle face
+       falls in its voxel that leaves 0-0.25 m: in SITL (2026-12-29) a trajectory passed 0.09 m
+       from a box and went down to 0.31 m over the floor. DilateRadius 0.75 (3 voxels) keeps
+       trajectories at least 0.5 m from anything seen (and 0.75 m above a seen floor).
+       inflation_xy is the viewpoint / path-search margin in the planner's map; keep it equal:
+       with 0.5 (2 voxels) the planner chose viewpoints 0.33 m from a box, inside GCOPTER's
+       margin, and every trajectory to and from them passed the box at 0.24-0.31 m. -->
+  <!-- Viewpoints and path searches use inflation_xy, one 0.1 m voxel more than GCOPTER's
+       margin, so the paths they hand to GCOPTER lie outside its dilated map. -->
+  <param name="/exploration_node/DilateRadius" value="$(arg obstacle_margin)"/>
+  <!-- GCOPTER's corridor is only a penalty (ChiVec[0], gcopter_real_robot.yaml 1e4, same as the
+       speed/attitude/thrust penalties): around a pillar corner it cut 0.5 m into the margin and
+       was rejected again and again (SITL 2026-12-30, 138 s hovering). corridor_weight raises it. -->
+  <arg name="corridor_weight" default="1.0e+5"/>
+  <rosparam param="/exploration_node/ChiVec" subst_value="true">[$(arg corridor_weight), 1.0e+4, 1.0e+4, 1.0e+4, 1.0e+5]</rosparam>
+  <param name="/exploration_node/map_ros/global/inflation_xy" value="$(arg inflation_xy)"/>
+  <!-- The path searches (kinodynamic A*, A*) and the trajectory collision check use the local
+       map's inflation (mapper default 0.4), not the global one: set it the same. -->
+  <param name="/exploration_node/map_ros/local/inflation_xy" value="$(arg inflation_xy)"/>
+  <!-- GCOPTER dilates in 3D; the searches must keep the same margin vertically, else they route
+       0.4 m over a table and GCOPTER's result is rejected (SITL 2026-12-30: 143 s hovering). -->
+  <param name="/exploration_node/map_ros/local/inflation_z" value="$(arg inflation_xy)"/>
+
+  <!-- The planner's world ends at the geofence. The map box is the geofence plus fence_ring on
+       every side, and that ring is filled with no-flight zones (occupied, never cleared, no
+       frontiers), so goals, path search, GCOPTER and the collision check all stay inside the
+       fence by obstacle_margin, and exploration ends at the fence instead of chasing what lies
+       beyond it. Without this, 98 of 470 goals in SITL (2026-12-29) were outside the fence;
+       the bridge refuses those, the tracker runs on and trackers_manager latches. The cost: the
+       vehicle keeps about obstacle_margin (0.5-0.75 m) inside the fence.
+       The top zone starts at the fence top: goals above geofence_max[2] - obstacle_margin are
+       not reachable. The floor zone ends just below the take-off height (floor_z), not at the
+       fence floor, else trajectories would stay above fence floor + obstacle_margin.
+       The box must lie inside mapper_config's map_*_boundary (map_ros does not clamp zones);
+       mapper_flight.yaml: x -15..15, y -3..30, z -1.5..4.5. -->
+  <arg name="fence_ring" default="0.9"/>
+  <arg name="floor_z" default="-0.1"/>
+  <param name="/exploration_node/map_ros/global/box_min_x" value="$(eval eval(arg('geofence_min'))[0] - float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/global/box_max_x" value="$(eval eval(arg('geofence_max'))[0] + float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/global/box_min_y" value="$(eval eval(arg('geofence_min'))[1] - float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/global/box_max_y" value="$(eval eval(arg('geofence_max'))[1] + float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/global/box_min_z" value="$(eval eval(arg('geofence_min'))[2] - float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/global/box_max_z" value="$(eval eval(arg('geofence_max'))[2] + float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/set_no_flight_zone" value="true"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_num" value="6"/>
+  <!-- zone 0: floor (unseen floor; dilated it keeps trajectories above ~0.75 m) -->
+  <param name="/exploration_node/map_ros/no_flight_zone_0_x_min" value="$(eval eval(arg('geofence_min'))[0] - float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_0_x_max" value="$(eval eval(arg('geofence_max'))[0] + float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_0_y_min" value="$(eval eval(arg('geofence_min'))[1] - float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_0_y_max" value="$(eval eval(arg('geofence_max'))[1] + float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_0_z_min" value="$(eval eval(arg('geofence_min'))[2] - float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_0_z_max" value="$(eval float(arg('floor_z')))"/>
+  <!-- zone 1: outside the geofence, -x -->
+  <param name="/exploration_node/map_ros/no_flight_zone_1_x_min" value="$(eval eval(arg('geofence_min'))[0] - float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_1_x_max" value="$(eval eval(arg('geofence_min'))[0])"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_1_y_min" value="$(eval eval(arg('geofence_min'))[1] - float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_1_y_max" value="$(eval eval(arg('geofence_max'))[1] + float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_1_z_min" value="$(eval eval(arg('geofence_min'))[2] - float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_1_z_max" value="$(eval eval(arg('geofence_max'))[2] + float(arg('fence_ring')))"/>
+  <!-- zone 2: outside the geofence, +x -->
+  <param name="/exploration_node/map_ros/no_flight_zone_2_x_min" value="$(eval eval(arg('geofence_max'))[0])"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_2_x_max" value="$(eval eval(arg('geofence_max'))[0] + float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_2_y_min" value="$(eval eval(arg('geofence_min'))[1] - float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_2_y_max" value="$(eval eval(arg('geofence_max'))[1] + float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_2_z_min" value="$(eval eval(arg('geofence_min'))[2] - float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_2_z_max" value="$(eval eval(arg('geofence_max'))[2] + float(arg('fence_ring')))"/>
+  <!-- zone 3: outside the geofence, -y -->
+  <param name="/exploration_node/map_ros/no_flight_zone_3_x_min" value="$(eval eval(arg('geofence_min'))[0] - float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_3_x_max" value="$(eval eval(arg('geofence_max'))[0] + float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_3_y_min" value="$(eval eval(arg('geofence_min'))[1] - float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_3_y_max" value="$(eval eval(arg('geofence_min'))[1])"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_3_z_min" value="$(eval eval(arg('geofence_min'))[2] - float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_3_z_max" value="$(eval eval(arg('geofence_max'))[2] + float(arg('fence_ring')))"/>
+  <!-- zone 4: outside the geofence, +y -->
+  <param name="/exploration_node/map_ros/no_flight_zone_4_x_min" value="$(eval eval(arg('geofence_min'))[0] - float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_4_x_max" value="$(eval eval(arg('geofence_max'))[0] + float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_4_y_min" value="$(eval eval(arg('geofence_max'))[1])"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_4_y_max" value="$(eval eval(arg('geofence_max'))[1] + float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_4_z_min" value="$(eval eval(arg('geofence_min'))[2] - float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_4_z_max" value="$(eval eval(arg('geofence_max'))[2] + float(arg('fence_ring')))"/>
+  <!-- zone 5: outside the geofence, top -->
+  <param name="/exploration_node/map_ros/no_flight_zone_5_x_min" value="$(eval eval(arg('geofence_min'))[0] - float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_5_x_max" value="$(eval eval(arg('geofence_max'))[0] + float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_5_y_min" value="$(eval eval(arg('geofence_min'))[1] - float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_5_y_max" value="$(eval eval(arg('geofence_max'))[1] + float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_5_z_min" value="$(eval eval(arg('geofence_max'))[2])"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_5_z_max" value="$(eval eval(arg('geofence_max'))[2] + float(arg('fence_ring')))"/>
+
+  <!-- Viewpoints keep inflation_xy from unknown space too (default min_candidate_clearance 0.6
+       = 2 voxels = 0.5 m): a face not seen yet is unknown, and in SITL a viewpoint was put 0.62 m
+       from a pillar whose face had not been seen. -->
+  <param name="/exploration_node/frontier/min_candidate_clearance" value="$(eval float(arg('inflation_xy')) + 0.1)"/>
+
+  <!-- trackers_manager + tracker_services + bridge (GPS mode) + MAVROS -->
+  <include file="$(find kr_ardupilot_bridge)/launch/control.launch">
+    <arg name="mav_name" value="$(arg mav_name)"/>
+    <arg name="fcu_url" value="$(arg fcu_url)"/>
+    <arg name="gcs_url" value="$(arg gcs_url)"/>
+    <arg name="tracker_odom_topic" value="/vins_estimator/imu_propagate_body"/>
+    <arg name="vision_odom_topic" value="/vins_estimator/odometry_body"/>
+    <arg name="forward_vision" value="false"/>
+    <arg name="bridge_frame" value="fcu_origin"/>
+    <arg name="camera_offset" value="$(arg camera_offset)"/>
+    <arg name="max_vel" value="$(arg max_vel)"/>
+    <arg name="max_acc" value="$(arg max_acc)"/>
+    <arg name="bridge_max_speed" value="$(arg bridge_max_speed)"/>
+    <arg name="geofence_min" value="$(arg geofence_min)"/>
+    <arg name="geofence_max" value="$(arg geofence_max)"/>
+  </include>
+
+  <arg name="bag_dir" default="$(dirname)/flight_runs"/>
+  <arg name="bag_prefix" default="fcu_odom_autonomous"/>
+  <arg name="extra_record_topics" default=""/>
+  <node if="$(arg record)" pkg="rosbag" type="record" name="fcu_odom_autonomous_record" output="log"
+        args="-o $(arg bag_dir)/$(arg bag_prefix)
+              /vins_estimator/odometry /vins_estimator/odometry_body /fcu_odom_as_vins/origin
+              /mavros/local_position/odom /mavros/state /mavros/setpoint_raw/local
+              /mavros/setpoint_raw/target_local /mavros/global_position/raw/fix
+              /$(arg mav_name)/position_cmd /$(arg mav_name)/trackers_manager/status
+              /ardupilot_bridge/status /exploration_node/fsm_state
+              /factor_graph_atl/quadrotor/high_freq_odom /planning/position_cmd_vis
+              /planning_vis/viewpoints /rosout_agg $(arg extra_record_topics)"/>
+</launch>

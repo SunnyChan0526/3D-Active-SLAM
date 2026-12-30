@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <stdexcept>
 #include <active_perception/frontier_finder.h>
 #include <plan_env/sdf_map.h>
@@ -24,6 +25,8 @@ FrontierFinder::FrontierFinder(const EDTEnvironment::Ptr& edt, ros::NodeHandle& 
   nh.param("frontier/min_candidate_dist", min_candidate_dist_, -1.0);
   nh.param("frontier/room_min_candidate_dist", room_min_candidate_dist_, -1.0);
   nh.param("frontier/min_candidate_clearance", min_candidate_clearance_, -1.0);
+  nh.param("frontier/give_up_attempts", give_up_attempts_, 2);
+  nh.param("frontier/give_up_radius", give_up_radius_, 0.5);
   nh.param("frontier/min_candidate_obs_clearance", min_candidate_obs_clearance_, -1.0);
   nh.param("frontier/candidate_dphi", candidate_dphi_, -1.0);
   nh.param("frontier/candidate_rmax", candidate_rmax_, -1.0);
@@ -706,6 +709,23 @@ void FrontierFinder::getPathForRefinedTour(
   vector<list<Frontier>::iterator> frontier_indexer;
   for (auto it = planning_frontiers_.begin(); it != planning_frontiers_.end(); ++it)
     frontier_indexer.push_back(it);
+  // Every "ftrN" must name a planning frontier and, followed by another frontier, one of its
+  // paths; otherwise stop with an error instead of indexing past the end (exploration_node
+  // segfaulted here in drone-mode SITL on 2026-12-29 when a stale COP result was applied).
+  for (size_t i = 0; i < refined_sequence.size(); ++i) {
+    if (refined_sequence[i].rfind("ftr", 0) != 0) continue;
+    const int id = std::stoi(refined_sequence[i].substr(3));
+    bool ok = id >= 0 && size_t(id) < frontier_indexer.size() && !frontier_indexer[id]->viewpoints_.empty();
+    if (ok && i + 1 < refined_sequence.size() && refined_sequence[i + 1].rfind("ftr", 0) == 0) {
+      const int next = std::stoi(refined_sequence[i + 1].substr(3));
+      ok = next >= 0 && size_t(next) < frontier_indexer[id]->paths_.size();
+    }
+    if (!ok) {
+      ROS_ERROR_STREAM("[getPathForRefinedTour] " << refined_sequence[i] << " does not match the "
+                       << frontier_indexer.size() << " planning frontiers; no path.");
+      return;
+    }
+  }
   // Compute the path from current pos to the first frontier
   vector<Vector3d> segment;
 
@@ -940,7 +960,8 @@ void FrontierFinder::sampleViewpointsIGNoPred(Frontier& frontier) {
 void FrontierFinder::sampleViewpointsAtPos(Frontier& frontier, const Vector3d& sample_pos) {
   // Qualified viewpoint is in bounding box and in safe region
   if (!edt_env_->occ_map_->isInBox(sample_pos) ||
-      edt_env_->occ_map_->getInflateOccupancy(sample_pos) == 1 || isNearUnknown(sample_pos))
+      edt_env_->occ_map_->getInflateOccupancy(sample_pos) == 1 || isNearUnknown(sample_pos) ||
+      isGivenUp(sample_pos))
     return;
 
   // Compute average yaw
@@ -1338,5 +1359,43 @@ double FrontierFinder::getNodeCorrelation(const Viewpoint& vp1, const Viewpoint&
   return 0.0;
 }
 
+
+bool FrontierFinder::isGivenUp(const Vector3d& pos) const {
+  for (const auto& f : failed_viewpoints_)
+    if (f.second >= give_up_attempts_ && (f.first - pos).norm() < give_up_radius_) return true;
+  return false;
+}
+
+void FrontierFinder::reportUnreachable(const Vector3d& viewpoint) {
+  // Without this a frontier that has viewpoints but can never be cleared (seen only from places
+  // the drone cannot reach) stays in the tour for ever: in SITL (2026-12-29) the drone kept
+  // returning to the same unreachable goals and rotating in place.
+  int times = 0;
+  for (auto& f : failed_viewpoints_)
+    if ((f.first - viewpoint).norm() < give_up_radius_) times = ++f.second;
+  if (times == 0) failed_viewpoints_.emplace_back(viewpoint, times = 1);
+  ROS_WARN("[Frontier] goal (%.2f %.2f %.2f) dropped %d time(s)%s", viewpoint(0), viewpoint(1),
+           viewpoint(2), times, times >= give_up_attempts_ ? ", giving up viewpoints there" : "");
+  if (times < give_up_attempts_) return;
+  int dormant = 0;
+  for (auto it = frontiers_.begin(); it != frontiers_.end();) {
+    auto& vps = it->viewpoints_;
+    vps.erase(std::remove_if(vps.begin(), vps.end(),
+                             [&](const Viewpoint& v) { return isGivenUp(v.pos_); }),
+              vps.end());
+    if (vps.empty()) {
+      dormant_frontiers_.push_back(*it);
+      it = frontiers_.erase(it);
+      ++dormant;
+    } else {
+      ++it;
+    }
+  }
+  if (dormant) {
+    int idx = 0;
+    for (auto& ft : frontiers_) ft.id_ = idx++;
+    ROS_WARN("[Frontier] %d frontier(s) without reachable viewpoints moved to dormant", dormant);
+  }
+}
 
 }  // namespace ms_planner

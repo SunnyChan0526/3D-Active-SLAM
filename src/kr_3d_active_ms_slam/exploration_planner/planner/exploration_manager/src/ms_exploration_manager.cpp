@@ -263,6 +263,12 @@ namespace ms_planner
       // First, check global plan state. If we are at INIT PLAN, request a plan from server
       // and then return (Expect rotate in place)
       ROS_WARN_STREAM("[EXP MANAGER] global_plan_state_ == GLOBAL_PLAN_STATE::INIT_PLAN");
+      if (!handheld_feedback_ && drone_request_pending_ &&
+          (ros::Time::now() - drone_request_time_).toSec() < 3.0) {
+        // Wait for the request already sent: a new one would overwrite the data it refers to.
+        mutex_.unlock();
+        return WAIT_PLAN;
+      }
       // Request a plan from server
       // Clear the ed_ data
       goal_indices_.clear();
@@ -451,6 +457,8 @@ namespace ms_planner
           }
         } else if (!handheld_feedback_ && plan_fail_cnt_ > 3) {
           // Fail too many times for the current goal, skip it now
+          if (active_slam_goal_indices_.front().find("ftr") != std::string::npos)
+            frontier_finder_->reportUnreachable(replan_next_pos_);
           active_slam_goal_indices_.erase(active_slam_goal_indices_.begin());
           ROS_WARN_STREAM("PlanRECV: Current plan cnt > 3, erase the goal");
           plan_fail_cnt_ = 0;
@@ -526,6 +534,8 @@ namespace ms_planner
           } else if (!handheld_feedback_ && plan_fail_cnt_ > 3) {
             // PlanBC returned RANDOM_ROTATE or FAIL
             // and we fail too many times for the current goal, skip it now
+            if (active_slam_goal_indices_.front().find("ftr") != std::string::npos)
+              frontier_finder_->reportUnreachable(replan_next_pos_);
             active_slam_goal_indices_.erase(active_slam_goal_indices_.begin());
             ROS_WARN_STREAM("PlanRECV: Current plan cnt > 3, erase the goal");
             plan_fail_cnt_ = 0;
@@ -641,6 +651,8 @@ namespace ms_planner
           }
         } else if (!handheld_feedback_ && plan_fail_cnt_ > 3) {
           // Fail too many times for the current goal, skip it now
+          if (active_slam_goal_indices_.front().find("ftr") != std::string::npos)
+            frontier_finder_->reportUnreachable(replan_next_pos_);
           active_slam_goal_indices_.erase(active_slam_goal_indices_.begin());
           ROS_WARN_STREAM("PlanRECV: Current plan cnt > 3, erase the goal");
           plan_fail_cnt_ = 0;
@@ -1127,6 +1139,8 @@ namespace ms_planner
     action_goal.budget = budget;
     action_goal.problem_size = problem_size;
 
+    drone_request_pending_ = true;
+    drone_request_time_ = ros::Time::now();
     global_plan_client_ptr_->sendGoal(
         action_goal, boost::bind(&msExplorationManager::globalPlanDoneCB, this, _1, _2, ++global_request_id_),
         GlobalPlanClientType::SimpleActiveCallback(), 
@@ -1167,15 +1181,22 @@ namespace ms_planner
   void msExplorationManager::applyGlobalPlan(const actionlib::SimpleClientGoalState &state,
                         const exploration_msgs::PlanCOPResultConstPtr &result, size_t request_id)
   {
-    std::unique_lock<std::mutex> handheld_lock(mutex_, std::defer_lock);
-    if (handheld_feedback_) handheld_lock.lock();
-    if (handheld_feedback_ && request_id != global_request_id_) return;
+    // Both modes: the planning thread holds mutex_ while it changes planning_ed_ and the frontier
+    // copies, and a result is only valid for the request that copied them (the latest one).
+    // Drone mode had neither until 2026-12-29 (SITL: a late result indexed past a newer, smaller
+    // frontier set and crashed exploration_node).
+    std::lock_guard<std::mutex> plan_lock(mutex_);
+    if (request_id != global_request_id_) {
+      ROS_WARN("[EXP MANAGER] Dropping COP result %zu: a newer request (%zu) was sent.", request_id, global_request_id_);
+      return;
+    }
+    drone_request_pending_ = false;
     if (!result || state != actionlib::SimpleClientGoalState::SUCCEEDED) {
       ROS_ERROR("Global COP request failed; no result accepted.");
       rejectGlobalPlan("globalPlanDoneCB failure");
       return;
     }
-    if (handheld_feedback_) {
+    {
       const auto& sequence = result->sequence;
       bool valid = planning_ed_ && sequence.size() >= 3 &&
           sequence.front() == 0 && sequence.back() == 0;
@@ -1191,8 +1212,8 @@ namespace ms_planner
         }
       }
       if (!valid) {
-        ROS_ERROR("[Handheld COP] Empty or invalid tour rejected; no observation progress changed.");
-        rejectGlobalPlan("Handheld invalid COP result");
+        ROS_ERROR("[COP] Empty or invalid tour rejected; no observation progress changed.");
+        rejectGlobalPlan("Invalid COP result");
         return;
       }
     }

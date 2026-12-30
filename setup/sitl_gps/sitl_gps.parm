@@ -1,0 +1,14 @@
+# Stage 2a SITL parameters on top of copter.parm (GPS, as on the real drone in stages 1-2).
+# Failsafes as on the real drone: losing the GCS / companion is not tested here.
+FS_GCS_ENABLE 0
+# Guided speed limits like the first real flights.
+WPNAV_SPEED_UP 100
+WPNAV_SPEED_DN 75
+# Keep RC failsafe from firing without a transmitter in SITL.
+FS_THR_ENABLE 0
+# Accept MAVROS RC override (system id 1) as the pilot's sticks in LOITER: the default 255
+# ignores it, and with no sticks LOITER sinks (first run on 2026-12-29 dropped 1 m).
+SYSID_MYGCS 1
+# Same as planned for the first real flights. Note: it does NOT cap the speed of GUIDED
+# position+velocity setpoints (1.03 m/s seen with 60 when the tracker ran ahead).
+WPNAV_SPEED 60

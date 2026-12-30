@@ -1,0 +1,40 @@
+<launch>
+  <!-- Stage 2a SITL rig (docs/FLIGHT_STAGE_PLAN.md, setup/sitl_gps/README.md):
+       setup/fcu_odom_autonomous.launch against ArduCopter SITL (GPS), with the camera replaced
+       by fake_depth_camera.py rendering world.yaml, and no semantics (no colour images).
+       Start SITL first (setup/sitl_gps/start_sitl.sh). -->
+  <arg name="fcu_url" default="tcp://127.0.0.1:5760"/>
+  <arg name="start_rviz" default="true"/>
+  <arg name="record" default="true"/>
+  <!-- Non-zero on purpose, to exercise the camera offset in the bridge's frame conversion. -->
+  <arg name="camera_offset" default="[0.10, 0.0, 0.05]"/>
+  <!-- Inside the room of world.yaml (walls at x = +-6, y = -2 and 10). -->
+  <arg name="geofence_min" default="[-5.5, -1.5, 0.5]"/>
+  <arg name="geofence_max" default="[5.5, 9.5, 2.6]"/>
+  <arg name="bag_prefix" default="sitl_gps"/>
+
+  <include file="$(dirname)/../fcu_odom_autonomous.launch">
+    <arg name="fcu_url" value="$(arg fcu_url)"/>
+    <arg name="start_camera" value="false"/>
+    <arg name="start_semantic" value="false"/>
+    <arg name="start_cloud" value="false"/>
+    <arg name="start_rviz" value="false"/>
+    <arg name="record" value="$(arg record)"/>
+    <arg name="bag_dir" value="$(dirname)/runs"/>
+    <arg name="bag_prefix" value="$(arg bag_prefix)"/>
+    <arg name="extra_record_topics" value="/camera/depth/camera_info /sdf_map/occupancy_global"/>
+    <arg name="mapper_config" value="$(dirname)/mapper_sitl.yaml"/>
+    <arg name="camera_offset" value="$(arg camera_offset)"/>
+    <arg name="geofence_min" value="$(arg geofence_min)"/>
+    <arg name="geofence_max" value="$(arg geofence_max)"/>
+  </include>
+
+  <!-- kr_ardupilot_bridge/test/sitl/fake_depth_camera.py -->
+  <node pkg="kr_ardupilot_bridge" type="fake_depth_camera.py" name="fake_depth_camera" output="screen">
+    <param name="world" value="$(dirname)/world.yaml"/>
+  </node>
+
+  <include if="$(arg start_rviz)" file="$(find exploration_manager)/launch/rviz.launch">
+    <arg name="rviz_config" value="$(dirname)/sitl.rviz"/>
+  </include>
+</launch>

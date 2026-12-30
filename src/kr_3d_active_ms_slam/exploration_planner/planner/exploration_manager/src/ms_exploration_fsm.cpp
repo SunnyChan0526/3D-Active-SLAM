@@ -152,14 +152,18 @@ namespace ms_planner
         if (planner_manager_->line_tracker_status_ == 0) {
           // fd_->static_state_ = true;
           updateStartState(0.2);
-          if (planner_manager_->goTo(fd_->start_pt_(0), fd_->start_pt_(1), fd_->start_pt_(2), replan_next_yaw_, 0.0f, 0.0f, false, fd_->vio_odom_yaw_)) {
+          const Eigen::Vector3d anchor = rotateAnchor();
+          if (planner_manager_->goTo(anchor(0), anchor(1), anchor(2), replan_next_yaw_, 0.0f, 0.0f, false, fd_->vio_odom_yaw_)) {
+            rotate_start_ = ros::Time::now();
             ROS_INFO("[INIT ROTATE] Rotate to target yaw directly.");
           }
-        } else if (planner_manager_->line_tracker_status_ == 1) {
+        } else if (planner_manager_->line_tracker_status_ == 1 &&
+                   (ros::Time::now() - rotate_start_).toSec() < 15.0) {
           ROS_INFO_THROTTLE(1.0, "[INIT ROTATE] Rotating.");
         }
         else {
-          // status = 2, done
+          // status = 2, done (or status 1 for 15 s: the rotation never finished, replan anyway)
+          if (planner_manager_->line_tracker_status_ == 1) ROS_WARN("[INIT ROTATE] No end of rotation after 15 s, replanning.");
           expl_manager_->plan_fail_cnt_ = 0;
           planner_manager_->line_tracker_status_ = 0;
           fd_->static_state_ = true;
@@ -170,14 +174,17 @@ namespace ms_planner
         // rotate a fixed angle and transit to plan behavior
         if (planner_manager_->line_tracker_status_ == 0) {
           updateStartState(0.2);
-          if (planner_manager_->goTo(fd_->start_pt_(0), fd_->start_pt_(1), fd_->start_pt_(2), fd_->start_yaw_(0)+0.96, 0.0f, 0.0f, false, fd_->vio_odom_yaw_)) {
+          const Eigen::Vector3d anchor = rotateAnchor();
+          if (planner_manager_->goTo(anchor(0), anchor(1), anchor(2), fd_->start_yaw_(0)+0.96, 0.0f, 0.0f, false, fd_->vio_odom_yaw_)) {
+            rotate_start_ = ros::Time::now();
             ROS_INFO("[INIT ROTATE] Rotate a fixed angle.");
           }
-        } else if (planner_manager_->line_tracker_status_ == 1) {
+        } else if (planner_manager_->line_tracker_status_ == 1 &&
+                   (ros::Time::now() - rotate_start_).toSec() < 15.0) {
           ROS_INFO_THROTTLE(1.0, "[INIT ROTATE] Rotating.");
         }
         else {
-          // status = 2, done. But we should not reset plan fail count 
+          // status = 2, done (or 15 s timeout). But we should not reset plan fail count 
           // as we may need to skip this goal
           // expl_manager_->plan_fail_cnt_ = 0;
           planner_manager_->line_tracker_status_ = 0;
@@ -882,10 +889,25 @@ namespace ms_planner
     fd_->have_odom_ = true;
   }
 
+  // Hover point for an INIT_ROTATE step. Each step used to hover at the current odometry, so the
+  // small offset left by every step became the next step's goal: in SITL (2026-12-29) 90 steps in
+  // place (an unreachable frontier) walked the vehicle 0.55 m into a table. Consecutive steps now
+  // keep the first step's point; a trajectory (EXEC_TRAJ) or a vehicle more than 0.5 m away from it
+  // starts a new one.
+  Eigen::Vector3d msExplorationFSM::rotateAnchor()
+  {
+    if (!rotate_anchor_valid_ || (fd_->start_pt_ - rotate_anchor_).norm() > 0.5) {
+      rotate_anchor_ = fd_->start_pt_;
+      rotate_anchor_valid_ = true;
+    }
+    return rotate_anchor_;
+  }
+
   void msExplorationFSM::transitState(EXPL_STATE new_state, string pos_call)
   {
     int pre_s = int(state_);
     state_ = new_state;
+    if (new_state == EXEC_TRAJ) rotate_anchor_valid_ = false;
     cout << "[" + pos_call + "]: from " + fd_->state_str_[pre_s] + " to " + fd_->state_str_[int(new_state)]
          << endl;
   }

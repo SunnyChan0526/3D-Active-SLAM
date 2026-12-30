@@ -153,6 +153,11 @@ struct MapParam {
   std::vector<Eigen::Vector3d> nfz_max_;
   std::vector<Eigen::Vector3i> nfz_min_id_;
   std::vector<Eigen::Vector3i> nfz_max_id_;
+  // No-flight zones grown by inflation_xy on every axis: getInflateOccupancy() reports these as
+  // occupied. Zone cells are never updated by rays, so they never got the inflation that seen
+  // obstacles get, and viewpoints, path searches and the collision check went right up to them
+  // (SITL 2026-12-30: a goal 0.3 m inside the geofence margin, the drone 0.1 m from the fence).
+  std::vector<Eigen::Vector3i> nfz_infl_min_id_, nfz_infl_max_id_;
 
 };
 
@@ -347,6 +352,10 @@ inline void SDFMap::setOccupied(const Eigen::Vector3d& pos, const int& occ) {
 
 inline int SDFMap::getInflateOccupancy(const Eigen::Vector3i& id) {
   if (!isInMap(id)) return -1;
+  for (size_t i = 0; i < mp_->nfz_infl_min_id_.size(); ++i)
+    if ((id.array() >= mp_->nfz_infl_min_id_[i].array()).all() &&
+        (id.array() <= mp_->nfz_infl_max_id_[i].array()).all())
+      return OCCUPIED;
   // return int(md_->occupancy_buffer_inflate_[toAddress(id)]);
   double occ = md_->occupancy_buffer_inflate_[toAddress(id)];
   if (occ < mp_->clamp_min_log_ - 1e-3) return UNKNOWN;
