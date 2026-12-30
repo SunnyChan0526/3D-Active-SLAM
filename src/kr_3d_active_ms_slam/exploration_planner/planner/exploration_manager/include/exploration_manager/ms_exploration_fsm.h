@@ -152,6 +152,7 @@ private:
   // INIT_ROTATE hover point, kept over consecutive rotations (see rotateAnchor()).
   Eigen::Vector3d rotate_anchor_;
   bool rotate_anchor_valid_ = false;
+  ros::Time rotate_start_;  // when INIT_ROTATE sent its goal (status 1 watchdog)
   Eigen::Vector3d rotateAnchor();
   int closure_pano_counter = 2;
 

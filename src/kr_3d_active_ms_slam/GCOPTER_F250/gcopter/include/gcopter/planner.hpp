@@ -243,22 +243,36 @@ public:
         // Speed and corridor are only penalties, and any non-negative L-BFGS return is accepted,
         // so an unconverged result can break both: in SITL (2026-12-29) trajectories reached
         // 1.12 m/s with MaxVelMag 0.5 and went down to 0.5 m through a dilated floor. Reject
-        // those. The start may lie inside the dilated map (vehicle within the margin); only
-        // re-entering it after leaving counts. The corridor's faces run through the dilated
-        // voxels' surface points, so a valid trajectory can lie up to about a voxel inside the
-        // dilated map: count a point only when it is more than 2 voxels deep (no free voxel
-        // within 2 voxels along any axis), which still keeps DilateRadius - 2 voxels.
-        const double d = 2.0 * voxelMap.getScale();
-        auto deep = [&](const Eigen::Vector3d &p) {
-            if (!voxelMap.query(p)) return false;
-            for (int a = 0; a < 3; ++a)
-                for (int sgn = -1; sgn <= 1; sgn += 2)
-                {
-                    Eigen::Vector3d q = p;
-                    q(a) += sgn * d;
-                    if (!voxelMap.query(q)) return false;
-                }
-            return true;
+        // those. Clearance is the true (Euclidean) distance to a raw obstacle voxel, and must be
+        // at least DilateRadius - 0.35 m (0.4 m with 0.75): the corridor is only a penalty and
+        // the optimiser cuts 0.1-0.2 m into it, and the dilation is a cube, so around a corner it
+        // reaches about 1.4 x DilateRadius. An earlier check on the depth inside the dilated map
+        // rejected passes 0.7 m from a pillar corner every time (SITL 2026-12-30: the drone
+        // hovered in place for 2-3 minutes). The start may lie closer (vehicle within the
+        // margin); only coming back closer after leaving counts.
+        const double min_clear = std::max(0.3, config.dilateRadius - 0.35);
+        const double vs = voxelMap.getScale();
+        const int rn = (int)std::ceil(min_clear / vs);
+        const Eigen::Vector3i size = voxelMap.getSize();
+        const std::vector<uint8_t> &vox = voxelMap.getVoxels();
+        auto too_close = [&](const Eigen::Vector3d &p) {
+            const Eigen::Vector3i c = voxelMap.posD2I(p);
+            for (int dx = -rn; dx <= rn; ++dx)
+                for (int dy = -rn; dy <= rn; ++dy)
+                    for (int dz = -rn; dz <= rn; ++dz)
+                    {
+                        const Eigen::Vector3i id = c + Eigen::Vector3i(dx, dy, dz);
+                        if ((id.array() < 0).any() || (id.array() >= size.array()).any())
+                            continue;
+                        if (vox[id(0) + id(1) * size(0) + id(2) * size(0) * size(1)] != voxel_map::Occupied)
+                            continue;
+                        // distance from p to the voxel's box
+                        const Eigen::Vector3d lo = id.cast<double>() * vs + voxelMap.getOrigin();
+                        const Eigen::Vector3d q = p.cwiseMax(lo).cwiseMin(lo + Eigen::Vector3d::Constant(vs));
+                        if ((q - p).norm() < min_clear)
+                            return true;
+                    }
+            return false;
         };
         if (traj.getPieceNum() > 0)
         {
@@ -270,20 +284,20 @@ public:
                 return false;
             }
             const double T = traj.getTotalDuration();
-            bool left_start = !deep(Eigen::Vector3d(startPVA.col(0)));
+            bool left_start = !too_close(Eigen::Vector3d(startPVA.col(0)));
             for (double t = 0.0; t <= T; t += 0.05)
             {
                 const Eigen::Vector3d p = traj.getPos(t);
-                const bool blocked = deep(p);
+                const bool close = too_close(p);
                 if (!left_start)
                 {
-                    left_start = !blocked;
+                    left_start = !close;
                     continue;
                 }
-                if (blocked)
+                if (close)
                 {
-                    ROS_WARN("[GCOPTER] Rejected: goes deep into the obstacle margin at (%.2f %.2f %.2f), t %.1f of %.1f s",
-                             p(0), p(1), p(2), t, T);
+                    ROS_WARN("[GCOPTER] Rejected: within %.2f m of an obstacle at (%.2f %.2f %.2f), t %.1f of %.1f s",
+                             min_clear, p(0), p(1), p(2), t, T);
                     traj.clear();
                     return false;
                 }

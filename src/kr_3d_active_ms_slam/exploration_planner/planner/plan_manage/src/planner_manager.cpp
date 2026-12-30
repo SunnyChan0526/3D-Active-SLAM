@@ -166,6 +166,22 @@ namespace ms_planner
     return true;
   }
 
+  // Collision test for a trajectory that may start inside the obstacle margin (inflated map):
+  // while the trajectory is still in the margin it started in, only raw obstacles count, so
+  // a trajectory leading out of the margin is accepted; once it has left, entering the margin
+  // again is a collision. Without this, every trajectory of a vehicle inside the margin was
+  // flagged at its first point and cancelled, and the vehicle never got out (SITL 2026-12-29).
+  static bool hitsObstacle(const std::shared_ptr<SDFMap>& map, const Eigen::Vector3d& p, bool& in_start_margin)
+  {
+    const bool inflated = map->getInflateOccupancy(p) == 1;
+    if (in_start_margin)
+    {
+      if (!inflated) { in_start_margin = false; return false; }
+      return map->getOccupancy(p) == SDFMap::OCCUPIED;
+    }
+    return inflated;
+  }
+
   // Check collision in the future "distance" meters
   double msPlannerManager::checkTrajCollision(double &distance)
   {
@@ -175,10 +191,14 @@ namespace ms_planner
     double radius = 0.0;
     Eigen::Vector3d fut_pt;
     double check_time = t_now;
+    bool in_start_margin = storage_map_->getInflateOccupancy(local_data_.traj_.getPos(0.0)) == 1;
+    // The part already flown: if it left the start's margin, the margin rule is over.
+    for (double t = 0.0; in_start_margin && t < t_now; t += 0.02)
+      hitsObstacle(storage_map_, local_data_.traj_.getPos(t), in_start_margin);
     while (radius < distance && check_time < local_data_.duration_)
     {
       fut_pt = local_data_.traj_.getPos(check_time);
-      if (storage_map_->getInflateOccupancy(fut_pt) == 1)
+      if (hitsObstacle(storage_map_, fut_pt, in_start_margin))
       {
         std::cout << "============= collision at: " << fut_pt.transpose() << std::endl;
         std::cout << "local_data_.start_time_ " << local_data_.start_time_ << std::endl;
@@ -200,10 +220,11 @@ namespace ms_planner
     Eigen::Vector3d fut_pt;
     double check_time = 0.02;
     double dur = traj.getTotalDuration();
+    bool in_start_margin = storage_map_->getInflateOccupancy(cur_pt) == 1;
     while (check_time < dur)
     {
       fut_pt = traj.getPos(check_time);
-      if (storage_map_->getInflateOccupancy(fut_pt) == 1)
+      if (hitsObstacle(storage_map_, fut_pt, in_start_margin))
       {
         std::cout << "============= collision at: " << fut_pt.transpose() << std::endl;
         return check_time; // return the time to collide
@@ -220,10 +241,11 @@ namespace ms_planner
     Eigen::Vector3d fut_pt;
     double check_time = 0.02;
     double dur = traj.getTotalDuration();
+    bool in_start_margin = storage_map_->getInflateOccupancy(cur_pt) == 1;
     while (check_time < dur)
     {
       fut_pt = traj.getPos(check_time);
-      if (storage_map_->getInflateOccupancy(fut_pt) == 1)
+      if (hitsObstacle(storage_map_, fut_pt, in_start_margin))
       {
         std::cout << "============= collision at: " << fut_pt.transpose() << std::endl;
         return check_time; // return the time to collide
@@ -680,7 +702,11 @@ namespace ms_planner
         goal, boost::bind(&msPlannerManager::lineTrackerDoneCB, this, _1, _2),
         LineClientType::SimpleActiveCallback(), LineClientType::SimpleFeedbackCallback());
     line_tracker_status_ = 1;
-    return trackerTransition(line_tracker_min_jerk_);
+    if (trackerTransition(line_tracker_min_jerk_)) return true;
+    // The tracker did not take the goal: no done callback will come. Without this the FSM waited
+    // in INIT_ROTATE for ever (SITL 2026-12-30: 800 s after an emergency stop). 0 = send again.
+    line_tracker_status_ = 0;
+    return false;
   }
 
 

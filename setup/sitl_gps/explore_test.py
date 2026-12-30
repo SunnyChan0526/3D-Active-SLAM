@@ -25,6 +25,8 @@ ap.add_argument('--fence-min', type=float, nargs=3, default=[-5.5, -1.5, 0.5])
 ap.add_argument('--fence-max', type=float, nargs=3, default=[5.5, 9.5, 2.6])
 ap.add_argument('--max-speed', type=float, default=0.6)
 ap.add_argument('--kill-planner-after', type=float, default=0.0)
+ap.add_argument('--max-stuck', type=float, default=120.0,
+                help='longest time the vehicle may stay within 0.5 m of one place, s')
 args = ap.parse_args(rospy.myargv()[1:])
 
 rig = Rig('sitl_gps_explore_test')
@@ -47,6 +49,7 @@ fence_out = 0
 max_speed = 0.0
 speed_samples = fast_samples = 0
 finished = emergency = False
+stuck_at, stuck_since, max_stuck = None, t0, 0.0
 next_print = t0
 killed = False
 while not rospy.is_shutdown():
@@ -61,6 +64,11 @@ while not rospy.is_shutdown():
         min_clear, min_clear_at = c, p
     if any(p[i] < args.fence_min[i] - 0.2 or p[i] > args.fence_max[i] + 0.2 for i in range(3)):
         fence_out += 1
+    # "Finished" alone is not enough: the planner also finishes when it has given up every
+    # frontier while hovering in one place (SITL 2026-12-30: 6 minutes at one spot, then FINISH).
+    if stuck_at is None or math.sqrt(sum((a - b) ** 2 for a, b in zip(p, stuck_at))) > 0.5:
+        stuck_at, stuck_since = p, now
+    max_stuck = max(max_stuck, now - stuck_since)
     t = rig.fcu.twist.twist.linear
     speed = math.sqrt(t.x ** 2 + t.y ** 2 + t.z ** 2)
     max_speed = max(max_speed, speed)
@@ -98,6 +106,8 @@ for (s, text) in rig.bridge_log:
 
 rig.check('exploration finished (no frontiers)', finished, '%.0f s, path %.1f m' % (duration, path_len))
 rig.check('no EMERGENCY_STOP', not emergency)
+rig.check('never stuck in one place > %.0f s' % args.max_stuck, max_stuck <= args.max_stuck,
+          'longest %.0f s within 0.5 m' % max_stuck)
 rig.check('clearance to obstacles >= %.2f m' % args.min_clearance, min_clear >= args.min_clearance,
           'min %.2f m at (%.2f %.2f %.2f)' % ((min_clear,) + tuple(min_clear_at or (0, 0, 0))))
 rig.check('vehicle inside geofence', fence_out == 0, '%d samples outside' % fence_out)

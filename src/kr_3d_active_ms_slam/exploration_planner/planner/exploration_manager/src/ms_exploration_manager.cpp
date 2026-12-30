@@ -457,6 +457,8 @@ namespace ms_planner
           }
         } else if (!handheld_feedback_ && plan_fail_cnt_ > 3) {
           // Fail too many times for the current goal, skip it now
+          if (active_slam_goal_indices_.front().find("ftr") != std::string::npos)
+            frontier_finder_->reportUnreachable(replan_next_pos_);
           active_slam_goal_indices_.erase(active_slam_goal_indices_.begin());
           ROS_WARN_STREAM("PlanRECV: Current plan cnt > 3, erase the goal");
           plan_fail_cnt_ = 0;
@@ -532,6 +534,8 @@ namespace ms_planner
           } else if (!handheld_feedback_ && plan_fail_cnt_ > 3) {
             // PlanBC returned RANDOM_ROTATE or FAIL
             // and we fail too many times for the current goal, skip it now
+            if (active_slam_goal_indices_.front().find("ftr") != std::string::npos)
+              frontier_finder_->reportUnreachable(replan_next_pos_);
             active_slam_goal_indices_.erase(active_slam_goal_indices_.begin());
             ROS_WARN_STREAM("PlanRECV: Current plan cnt > 3, erase the goal");
             plan_fail_cnt_ = 0;
@@ -647,6 +651,8 @@ namespace ms_planner
           }
         } else if (!handheld_feedback_ && plan_fail_cnt_ > 3) {
           // Fail too many times for the current goal, skip it now
+          if (active_slam_goal_indices_.front().find("ftr") != std::string::npos)
+            frontier_finder_->reportUnreachable(replan_next_pos_);
           active_slam_goal_indices_.erase(active_slam_goal_indices_.begin());
           ROS_WARN_STREAM("PlanRECV: Current plan cnt > 3, erase the goal");
           plan_fail_cnt_ = 0;

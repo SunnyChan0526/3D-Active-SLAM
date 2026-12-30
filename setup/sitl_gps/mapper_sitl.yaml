@@ -18,9 +18,8 @@ global:
   map_min_boundary_z: -0.6
   map_max_boundary_x: 6.6
   map_max_boundary_y: 10.6
-  map_max_boundary_z: 2.9
-  # Box = inside of the walls. With +-6.5 the voxels behind a wall (6.0..6.5) stayed unknown and
-  # two wall strips hidden behind box_d and the table stayed frontiers for good (2026-12-29).
+  map_max_boundary_z: 3.8 # fcu_odom_autonomous puts the box top at geofence top + 0.9 = 3.5
+  # box_* are set by fcu_odom_autonomous.launch (geofence + fence_ring); these are unused there.
   box_min_x: -5.9 # Used to bound the actual update range of the map
   box_min_y: -1.9
   box_max_x: 5.9

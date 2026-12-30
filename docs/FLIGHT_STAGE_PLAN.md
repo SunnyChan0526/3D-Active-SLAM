@@ -29,7 +29,7 @@
 | 2 | 地面測試：拆螺旋槳、不解鎖，`start_fcu_flight.sh --handheld` | 看得到綠點；真椅子沒有被遠處檢查擋掉；到達後下一個目標不會馬上被換掉 | ⬜ |
 | 3 | 手動飛行（階段 1） | 下面階段 1 的第 1～7 條全部達成 | 🟡 進行中 |
 | 4 | 開發 GPS 自主飛行的 launch（階段 2「開始前要先做的開發」） | launch 能啟動，規劃器的指令送得到 bridge | ✅ 12-29：`setup/fcu_odom_autonomous.launch`，SITL 裡指令送到飛控、座標換算誤差 0.03–0.06 m |
-| 5 | 模擬器測試（階段 2a） | 3 次完整探索沒有出錯，安全行為都測過 | 🟡 12-29：安全行為和速度上限全部通過（[setup/sitl_gps](../setup/sitl_gps/README.md)）；**完整探索還沒連續 3 次通過**：規劃器在有障礙物的房間裡會把目標選在障礙物旁、卡在原地旋轉時慢慢靠近障礙物，已修了 11 個問題，最後一輪仍有一次離柱子 0.08 m |
+| 5 | 模擬器測試（階段 2a） | 3 次完整探索沒有出錯，安全行為都測過 | ✅ 12-29：安全行為和速度上限全部通過。12-30：**3 次完整探索連續 10/10 通過**（[setup/sitl_gps](../setup/sitl_gps/README.md)，`runs/20261230_161926`），離障礙物最近 0.48 m、同一處停最久 80 s；過程中修了 11 個規劃器的問題（目標在 geofence 外、未知障礙物旁、出不了安全距離、不放棄 frontier、各處安全距離不一致、旋轉指令卡住等）。同一設定再跑一組又是 3 次通過；改完後安全行為（frame／speed／vision／plannerkill）重跑全部通過 |
 | 6 | 實機自主飛行（階段 2b）：懸停 → 單點 → 短程探索 | 見階段 2b | ⬜ |
 
 步驟 4、5 不需要實機，可以和步驟 1～3 同時準備；步驟 6 要等前面全部通過，而且下面的問題都解決。
@@ -145,7 +145,8 @@
 - 接手後如果飛離 0.7 m 以上，trackers_manager 的安全機制會鎖住，切回 GUIDED 也不能再自主飛：**接手就降落、重開 launch**。
 - 限速靠規劃器的 `max_vel`（0.5）；`WPNAV_SPEED` 管不到 GUIDED，bridge 的 `max_speed` 只限前饋速度，SITL 地速短暫到 1.0 m/s。單點移動時看地速。
 - 避障距離：軌跡最佳化原本只離障礙物 0–0.25 m（SITL 擦到箱子），`fcu_odom_autonomous.launch` 改成至少 0.5 m（`obstacle_margin` 0.75）。加上 GPS 誤差 1～2 m，2b 仍只在空曠場地飛。
-- `mapper_flight.yaml` 的高度上限 4 m，相機看不到天花板或高處的 frontier 時探索不會結束；起飛前先決定上限（例如 geofence 的上限），或飛手看 frontier 數不再減少就接手。
+- 規劃範圍跟著 geofence（12-30）：`fcu_odom_autonomous.launch` 把 geofence 外一圈設成 no-flight zone，目標和軌跡都留在 geofence 內、離邊約 0.85 m；目標高度上限自動壓到 geofence 頂 − 1.0 m（geofence 頂 2.5 m → 目標 1.0–1.5 m）。**geofence 要比想飛的範圍每邊大 1 m 左右**，`mapper_flight.yaml` 的地圖要包得住 geofence＋0.9 m。
+- 飛機在同一處停超過 1–2 分鐘、frontier 數不再減少：規劃器會一個個放棄 frontier，最後回報完成；飛手可以等，也可以接手降落。
 
 ### 退回條件
 - 任何一次飛手非預期接手 → 查清楚原因（規劃、追蹤、GPS），修正後從 2b-1 重新來。

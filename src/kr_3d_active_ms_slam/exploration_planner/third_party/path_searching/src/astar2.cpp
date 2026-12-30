@@ -119,6 +119,12 @@ int Astar::search(const Eigen::Vector3d& start_pt, const Eigen::Vector3d& end_pt
     Eigen::Vector3d cur_pos = cur_node->position;
     Eigen::Vector3d nbr_pos;
     Eigen::Vector3d step;
+    // Escape: a vehicle that drifted into the obstacle margin (inflated map) must be able to
+    // leave it. Inside the margin, nodes reachable from the start through the margin only need
+    // to be free of raw obstacles; a node outside the margin never re-enters it. Without this
+    // every search from inside the margin failed and the vehicle stayed stuck there (SITL
+    // 2026-12-29: 71 A* failures, the vehicle crept from 0.39 m to 0.08 m off a pillar).
+    const bool cur_in_margin = edt_env_->occ_map_->getInflateOccupancy(cur_pos) == 1;
 
     for (double dx = -resolution_; dx <= resolution_ + 1e-3; dx += resolution_)
       for (double dy = -resolution_; dy <= resolution_ + 1e-3; dy += resolution_)
@@ -132,7 +138,8 @@ int Astar::search(const Eigen::Vector3d& start_pt, const Eigen::Vector3d& end_pt
             ++outside_box;
             continue;
           }
-          if (edt_env_->occ_map_->getInflateOccupancy(nbr_pos) == 1) {
+          if (edt_env_->occ_map_->getInflateOccupancy(nbr_pos) == 1 &&
+              !(cur_in_margin && edt_env_->occ_map_->getOccupancy(nbr_pos) != SDFMap::OCCUPIED)) {
             ++inflated_neighbor;
               // || edt_env_->occ_map_->getOccupancy(nbr_pos) == SDFMap::UNKNOWN) {
             // if (edt_env_->occ_map_->getOccupancy(nbr_pos) == SDFMap::UNKNOWN) ROS_ERROR("A star, nbr unknown");
@@ -146,7 +153,8 @@ int Astar::search(const Eigen::Vector3d& start_pt, const Eigen::Vector3d& end_pt
           dir.normalize();
           for (double l = 0.1; l < len; l += 0.1) {
             Vector3d ckpt = cur_pos + l * dir;
-            if (edt_env_->occ_map_->getInflateOccupancy(ckpt) == 1) {
+            if (cur_in_margin ? edt_env_->occ_map_->getOccupancy(ckpt) == SDFMap::OCCUPIED
+                              : edt_env_->occ_map_->getInflateOccupancy(ckpt) == 1) {
                 // || edt_env_->occ_map_->getOccupancy(ckpt) == SDFMap::UNKNOWN) {
               safe = false;
               break;

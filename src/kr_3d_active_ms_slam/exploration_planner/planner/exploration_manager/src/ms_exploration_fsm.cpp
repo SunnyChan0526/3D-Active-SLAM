@@ -154,13 +154,16 @@ namespace ms_planner
           updateStartState(0.2);
           const Eigen::Vector3d anchor = rotateAnchor();
           if (planner_manager_->goTo(anchor(0), anchor(1), anchor(2), replan_next_yaw_, 0.0f, 0.0f, false, fd_->vio_odom_yaw_)) {
+            rotate_start_ = ros::Time::now();
             ROS_INFO("[INIT ROTATE] Rotate to target yaw directly.");
           }
-        } else if (planner_manager_->line_tracker_status_ == 1) {
+        } else if (planner_manager_->line_tracker_status_ == 1 &&
+                   (ros::Time::now() - rotate_start_).toSec() < 15.0) {
           ROS_INFO_THROTTLE(1.0, "[INIT ROTATE] Rotating.");
         }
         else {
-          // status = 2, done
+          // status = 2, done (or status 1 for 15 s: the rotation never finished, replan anyway)
+          if (planner_manager_->line_tracker_status_ == 1) ROS_WARN("[INIT ROTATE] No end of rotation after 15 s, replanning.");
           expl_manager_->plan_fail_cnt_ = 0;
           planner_manager_->line_tracker_status_ = 0;
           fd_->static_state_ = true;
@@ -173,13 +176,15 @@ namespace ms_planner
           updateStartState(0.2);
           const Eigen::Vector3d anchor = rotateAnchor();
           if (planner_manager_->goTo(anchor(0), anchor(1), anchor(2), fd_->start_yaw_(0)+0.96, 0.0f, 0.0f, false, fd_->vio_odom_yaw_)) {
+            rotate_start_ = ros::Time::now();
             ROS_INFO("[INIT ROTATE] Rotate a fixed angle.");
           }
-        } else if (planner_manager_->line_tracker_status_ == 1) {
+        } else if (planner_manager_->line_tracker_status_ == 1 &&
+                   (ros::Time::now() - rotate_start_).toSec() < 15.0) {
           ROS_INFO_THROTTLE(1.0, "[INIT ROTATE] Rotating.");
         }
         else {
-          // status = 2, done. But we should not reset plan fail count 
+          // status = 2, done (or 15 s timeout). But we should not reset plan fail count 
           // as we may need to skip this goal
           // expl_manager_->plan_fail_cnt_ = 0;
           planner_manager_->line_tracker_status_ = 0;

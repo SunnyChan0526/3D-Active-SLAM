@@ -115,6 +115,12 @@ public:
 
   void checkParam();
 
+  // Give up a viewpoint the drone could not reach: called when a goal is dropped after repeated
+  // planning failures. After give_up_attempts drops near the same place, viewpoints within
+  // give_up_radius of it are no longer used, and a frontier left without viewpoints goes
+  // dormant (it comes back only if the map around it changes and a new viewpoint is found).
+  void reportUnreachable(const Vector3d& viewpoint);
+
 private:
   void splitLargeFrontiers(list<Frontier>& frontiers);
   bool splitHorizontally(const Frontier& frontier, list<Frontier>& splits);
@@ -149,6 +155,11 @@ private:
   bool isInBoxes(const vector<pair<Vector3d, Vector3d>>& boxes, const Eigen::Vector3i& idx);
   bool canBeMerged(const Frontier& ftr1, const Frontier& ftr2);
   void findViewpoints(const Vector3d& sample, const Vector3d& ftr_avg, vector<Viewpoint>& vps);
+
+  bool isGivenUp(const Vector3d& pos) const;
+  vector<pair<Vector3d, int>> failed_viewpoints_;  // position, times dropped
+  int give_up_attempts_;
+  double give_up_radius_;
 
   // Data
   vector<char> frontier_flag_;

@@ -43,7 +43,15 @@
   <arg name="start_rviz" default="false"/>
   <arg name="record" default="true"/>
   <arg name="mapper_config" default="$(find exploration_manager)/config/mapper_flight.yaml"/>
-  <!-- Goals in a height band above the take-off point; keep it inside the geofence's z range. -->
+  <!-- Obstacle margin, used by everything below (see "Obstacle margins"). -->
+  <arg name="obstacle_margin" default="0.75"/>
+  <!-- Viewpoint / path-search / no-flight-zone margin, see "Obstacle margins" below. -->
+  <arg name="inflation_xy" default="$(eval float(arg('obstacle_margin')) + 0.1)"/>
+  <!-- Goals in a height band above the take-off point. The top is capped at the geofence top
+       less inflation_xy + 0.15 (the no-flight zone's margin, plus a voxel of slack): the top no-flight zone (below) is dilated in 3D by GCOPTER,
+       but viewpoints only keep inflation_xy sideways, so goals at 2.0 m under a 2.6 m fence were
+       accepted inside GCOPTER's margin and every trajectory from there was rejected (SITL
+       2026-12-30: 209 s hovering at z 2.06). -->
   <arg name="handheld_height_limit" default="true"/>
   <arg name="handheld_z_min" default="1.0"/>
   <arg name="handheld_z_max" default="2.0"/>
@@ -105,7 +113,7 @@
     <arg name="mapper_config" value="$(arg mapper_config)"/>
     <arg name="handheld_height_limit" value="$(arg handheld_height_limit)"/>
     <arg name="handheld_z_min" value="$(arg handheld_z_min)"/>
-    <arg name="handheld_z_max" value="$(arg handheld_z_max)"/>
+    <arg name="handheld_z_max" value="$(eval min(float(arg('handheld_z_max')), eval(arg('geofence_max'))[2] - float(arg('inflation_xy')) - 0.15))"/>
     <arg name="handheld_z_samples" value="$(arg handheld_z_samples)"/>
     <arg name="waypoints_topic" value="/$(arg mav_name)/waypoints"/>
     <arg name="tracker_topic" value="/$(arg mav_name)/trackers_manager/poly_tracker/PolyTracker/goal"/>
@@ -125,30 +133,91 @@
        inflation_xy is the viewpoint / path-search margin in the planner's map; keep it equal:
        with 0.5 (2 voxels) the planner chose viewpoints 0.33 m from a box, inside GCOPTER's
        margin, and every trajectory to and from them passed the box at 0.24-0.31 m. -->
-  <arg name="obstacle_margin" default="0.75"/>
-  <arg name="inflation_xy" default="$(arg obstacle_margin)"/>
+  <!-- Viewpoints and path searches use inflation_xy, one 0.1 m voxel more than GCOPTER's
+       margin, so the paths they hand to GCOPTER lie outside its dilated map. -->
   <param name="/exploration_node/DilateRadius" value="$(arg obstacle_margin)"/>
+  <!-- GCOPTER's corridor is only a penalty (ChiVec[0], gcopter_real_robot.yaml 1e4, same as the
+       speed/attitude/thrust penalties): around a pillar corner it cut 0.5 m into the margin and
+       was rejected again and again (SITL 2026-12-30, 138 s hovering). corridor_weight raises it. -->
+  <arg name="corridor_weight" default="1.0e+5"/>
+  <rosparam param="/exploration_node/ChiVec" subst_value="true">[$(arg corridor_weight), 1.0e+4, 1.0e+4, 1.0e+4, 1.0e+5]</rosparam>
   <param name="/exploration_node/map_ros/global/inflation_xy" value="$(arg inflation_xy)"/>
+  <!-- The path searches (kinodynamic A*, A*) and the trajectory collision check use the local
+       map's inflation (mapper default 0.4), not the global one: set it the same. -->
+  <param name="/exploration_node/map_ros/local/inflation_xy" value="$(arg inflation_xy)"/>
+  <!-- GCOPTER dilates in 3D; the searches must keep the same margin vertically, else they route
+       0.4 m over a table and GCOPTER's result is rejected (SITL 2026-12-30: 143 s hovering). -->
+  <param name="/exploration_node/map_ros/local/inflation_z" value="$(arg inflation_xy)"/>
 
-  <!-- Virtual floor for an unseen floor (camera looking level): a no-flight zone (occupied, never
-       cleared, no frontiers) from the bottom of the map up to floor_z (the take-off height is 0).
-       Dilated like any obstacle, it keeps trajectories above about 0.75 m, over the geofence
-       floor. The zone must lie inside the map (map_ros does not clamp it): the defaults are
-       mapper_flight.yaml's bounds less 0.5 m. -->
-  <arg name="floor_zone" default="true"/>
+  <!-- The planner's world ends at the geofence. The map box is the geofence plus fence_ring on
+       every side, and that ring is filled with no-flight zones (occupied, never cleared, no
+       frontiers), so goals, path search, GCOPTER and the collision check all stay inside the
+       fence by obstacle_margin, and exploration ends at the fence instead of chasing what lies
+       beyond it. Without this, 98 of 470 goals in SITL (2026-12-29) were outside the fence;
+       the bridge refuses those, the tracker runs on and trackers_manager latches. The cost: the
+       vehicle keeps about obstacle_margin (0.5-0.75 m) inside the fence.
+       The top zone starts at the fence top: goals above geofence_max[2] - obstacle_margin are
+       not reachable. The floor zone ends just below the take-off height (floor_z), not at the
+       fence floor, else trajectories would stay above fence floor + obstacle_margin.
+       The box must lie inside mapper_config's map_*_boundary (map_ros does not clamp zones);
+       mapper_flight.yaml: x -15..15, y -3..30, z -1.5..4.5. -->
+  <arg name="fence_ring" default="0.9"/>
   <arg name="floor_z" default="-0.1"/>
-  <arg name="floor_zone_min" default="[-14.5, -2.5, -1.0]"/>
-  <arg name="floor_zone_max_xy" default="[14.5, 29.5]"/>
-  <group if="$(arg floor_zone)">
-    <param name="/exploration_node/map_ros/set_no_flight_zone" value="true"/>
-    <param name="/exploration_node/map_ros/no_flight_zone_num" value="1"/>
-    <param name="/exploration_node/map_ros/no_flight_zone_0_x_min" value="$(eval eval(arg('floor_zone_min'))[0])"/>
-    <param name="/exploration_node/map_ros/no_flight_zone_0_y_min" value="$(eval eval(arg('floor_zone_min'))[1])"/>
-    <param name="/exploration_node/map_ros/no_flight_zone_0_z_min" value="$(eval eval(arg('floor_zone_min'))[2])"/>
-    <param name="/exploration_node/map_ros/no_flight_zone_0_x_max" value="$(eval eval(arg('floor_zone_max_xy'))[0])"/>
-    <param name="/exploration_node/map_ros/no_flight_zone_0_y_max" value="$(eval eval(arg('floor_zone_max_xy'))[1])"/>
-    <param name="/exploration_node/map_ros/no_flight_zone_0_z_max" value="$(arg floor_z)"/>
-  </group>
+  <param name="/exploration_node/map_ros/global/box_min_x" value="$(eval eval(arg('geofence_min'))[0] - float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/global/box_max_x" value="$(eval eval(arg('geofence_max'))[0] + float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/global/box_min_y" value="$(eval eval(arg('geofence_min'))[1] - float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/global/box_max_y" value="$(eval eval(arg('geofence_max'))[1] + float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/global/box_min_z" value="$(eval eval(arg('geofence_min'))[2] - float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/global/box_max_z" value="$(eval eval(arg('geofence_max'))[2] + float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/set_no_flight_zone" value="true"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_num" value="6"/>
+  <!-- zone 0: floor (unseen floor; dilated it keeps trajectories above ~0.75 m) -->
+  <param name="/exploration_node/map_ros/no_flight_zone_0_x_min" value="$(eval eval(arg('geofence_min'))[0] - float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_0_x_max" value="$(eval eval(arg('geofence_max'))[0] + float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_0_y_min" value="$(eval eval(arg('geofence_min'))[1] - float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_0_y_max" value="$(eval eval(arg('geofence_max'))[1] + float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_0_z_min" value="$(eval eval(arg('geofence_min'))[2] - float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_0_z_max" value="$(eval float(arg('floor_z')))"/>
+  <!-- zone 1: outside the geofence, -x -->
+  <param name="/exploration_node/map_ros/no_flight_zone_1_x_min" value="$(eval eval(arg('geofence_min'))[0] - float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_1_x_max" value="$(eval eval(arg('geofence_min'))[0])"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_1_y_min" value="$(eval eval(arg('geofence_min'))[1] - float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_1_y_max" value="$(eval eval(arg('geofence_max'))[1] + float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_1_z_min" value="$(eval eval(arg('geofence_min'))[2] - float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_1_z_max" value="$(eval eval(arg('geofence_max'))[2] + float(arg('fence_ring')))"/>
+  <!-- zone 2: outside the geofence, +x -->
+  <param name="/exploration_node/map_ros/no_flight_zone_2_x_min" value="$(eval eval(arg('geofence_max'))[0])"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_2_x_max" value="$(eval eval(arg('geofence_max'))[0] + float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_2_y_min" value="$(eval eval(arg('geofence_min'))[1] - float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_2_y_max" value="$(eval eval(arg('geofence_max'))[1] + float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_2_z_min" value="$(eval eval(arg('geofence_min'))[2] - float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_2_z_max" value="$(eval eval(arg('geofence_max'))[2] + float(arg('fence_ring')))"/>
+  <!-- zone 3: outside the geofence, -y -->
+  <param name="/exploration_node/map_ros/no_flight_zone_3_x_min" value="$(eval eval(arg('geofence_min'))[0] - float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_3_x_max" value="$(eval eval(arg('geofence_max'))[0] + float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_3_y_min" value="$(eval eval(arg('geofence_min'))[1] - float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_3_y_max" value="$(eval eval(arg('geofence_min'))[1])"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_3_z_min" value="$(eval eval(arg('geofence_min'))[2] - float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_3_z_max" value="$(eval eval(arg('geofence_max'))[2] + float(arg('fence_ring')))"/>
+  <!-- zone 4: outside the geofence, +y -->
+  <param name="/exploration_node/map_ros/no_flight_zone_4_x_min" value="$(eval eval(arg('geofence_min'))[0] - float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_4_x_max" value="$(eval eval(arg('geofence_max'))[0] + float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_4_y_min" value="$(eval eval(arg('geofence_max'))[1])"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_4_y_max" value="$(eval eval(arg('geofence_max'))[1] + float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_4_z_min" value="$(eval eval(arg('geofence_min'))[2] - float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_4_z_max" value="$(eval eval(arg('geofence_max'))[2] + float(arg('fence_ring')))"/>
+  <!-- zone 5: outside the geofence, top -->
+  <param name="/exploration_node/map_ros/no_flight_zone_5_x_min" value="$(eval eval(arg('geofence_min'))[0] - float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_5_x_max" value="$(eval eval(arg('geofence_max'))[0] + float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_5_y_min" value="$(eval eval(arg('geofence_min'))[1] - float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_5_y_max" value="$(eval eval(arg('geofence_max'))[1] + float(arg('fence_ring')))"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_5_z_min" value="$(eval eval(arg('geofence_max'))[2])"/>
+  <param name="/exploration_node/map_ros/no_flight_zone_5_z_max" value="$(eval eval(arg('geofence_max'))[2] + float(arg('fence_ring')))"/>
+
+  <!-- Viewpoints keep inflation_xy from unknown space too (default min_candidate_clearance 0.6
+       = 2 voxels = 0.5 m): a face not seen yet is unknown, and in SITL a viewpoint was put 0.62 m
+       from a pillar whose face had not been seen. -->
+  <param name="/exploration_node/frontier/min_candidate_clearance" value="$(eval float(arg('inflation_xy')) + 0.1)"/>
 
   <!-- trackers_manager + tracker_services + bridge (GPS mode) + MAVROS -->
   <include file="$(find kr_ardupilot_bridge)/launch/control.launch">

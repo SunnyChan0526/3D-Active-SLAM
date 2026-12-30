@@ -59,6 +59,12 @@ void SDFMap::initMap(ros::NodeHandle& nh, shared_ptr<MapParam>& mp, shared_ptr<M
       posToIndex(mp_->nfz_max_[i], tmp_id_max);
       mp_->nfz_min_id_.push_back(tmp_id_min);
       mp_->nfz_max_id_.push_back(tmp_id_max);
+      const Eigen::Vector3d m = Eigen::Vector3d::Constant(std::max(mp_->inflation_xy_, 0.0));
+      Eigen::Vector3i infl_min, infl_max;
+      posToIndex(mp_->nfz_min_[i] - m, infl_min);
+      posToIndex(mp_->nfz_max_[i] + m, infl_max);
+      mp_->nfz_infl_min_id_.push_back(infl_min);
+      mp_->nfz_infl_max_id_.push_back(infl_max);
     }
 
     ROS_INFO("Set no flight zone to be occupied.");
