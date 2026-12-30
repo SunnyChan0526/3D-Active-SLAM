@@ -10,7 +10,7 @@
 | 階段 | 誰在飛 | 定位來源（規劃／建圖用） | 飛控 EKF 用什麼 | 狀態 |
 |---|---|---|---|---|
 | 1 | 人（遙控器） | GPS（`fcu_odom_as_vins.py`） | GPS | **進行中** |
-| 2 | 規劃器（GUIDED） | GPS | GPS | 還沒有這個 launch（見階段 2） |
+| 2 | 規劃器（GUIDED） | GPS | GPS | 2a ✅（`setup/fcu_odom_autonomous.launch`，SITL 探索 6/6、安全行為全過）；2b 實機還沒做 |
 | 3 | 人 | 先 GPS、VINS 旁跑比對，再換成 VINS | GPS | VINS 已在手持測試跑過，還沒上飛機 |
 | 4 | 規劃器 | VINS | VINS（vision pose）＋ GPS | `setup/flight_ardupilot.launch` 已有，只在 SITL 測過控制部分 |
 
