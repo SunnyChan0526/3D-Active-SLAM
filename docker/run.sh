@@ -48,8 +48,11 @@ fi
 # Jetson: prefer the librealsense 2.54 image (docker/Dockerfile.rs) when it
 # exists, and run color at 15 fps so align_depth keeps up on the CPU.
 if [[ -f /etc/nv_tegra_release ]]; then
-  if [[ -z "${ACTIVESLAM_IMAGE:-}" ]] && docker image inspect activeslam:noetic-rs254 >/dev/null 2>&1; then
-    image=activeslam:noetic-rs254
+  if [[ -z "${ACTIVESLAM_IMAGE:-}" ]]; then
+    # noetic-mavros (docker/Dockerfile.mavros) is noetic-rs254 plus MAVROS.
+    for candidate in activeslam:noetic-mavros activeslam:noetic-rs254; do
+      if docker image inspect "$candidate" >/dev/null 2>&1; then image=$candidate; break; fi
+    done
   fi
   : "${ACTIVESLAM_COLOR_FPS:=15}"
   # The driver's CPU align_depth stalls the depth/infra USB stream here; use

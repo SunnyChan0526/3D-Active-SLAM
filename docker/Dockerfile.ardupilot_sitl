@@ -1,0 +1,27 @@
+# ArduPilot Copter SITL (software-in-the-loop) for testing kr_ardupilot_bridge
+# without a vehicle. Separate image; runs next to the activeslam container on
+# the host network, and MAVROS connects over TCP 5760.
+#
+#   docker build -f docker/Dockerfile.ardupilot_sitl -t ardupilot-sitl:copter-4.5 --network host docker/
+#   docker run --rm -it --network host --name ardupilot-sitl ardupilot-sitl:copter-4.5
+# Then from the activeslam container:
+#   roslaunch kr_ardupilot_bridge ardupilot_bridge.launch fcu_url:=tcp://127.0.0.1:5760
+FROM ubuntu:22.04
+ARG ARDUPILOT_REF=Copter-4.5
+ARG JOBS=6
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      git ca-certificates python3 python3-pip python3-dev g++ make pkg-config \
+      libtool libxml2-dev libxslt1-dev python3-lxml python3-numpy rsync \
+    && rm -rf /var/lib/apt/lists/*
+RUN pip3 install --no-cache-dir empy==3.3.4 pymavlink pexpect future
+
+RUN git clone --depth 1 --branch "$ARDUPILOT_REF" --recurse-submodules --shallow-submodules \
+      https://github.com/ArduPilot/ardupilot.git /ardupilot
+WORKDIR /ardupilot
+RUN ./waf configure --board sitl && ./waf copter -j"$JOBS"
+
+# Quad at the SITL default home, MAVLink on TCP 5760. Extra arguments are appended.
+ENTRYPOINT ["/ardupilot/build/sitl/bin/arducopter", "--model", "quad", "--speedup", "1", \
+            "--defaults", "/ardupilot/Tools/autotest/default_params/copter.parm", "-I0"]

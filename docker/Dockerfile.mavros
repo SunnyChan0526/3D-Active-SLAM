@@ -1,0 +1,19 @@
+# Layer that adds MAVROS (ArduPilot / PX4 bridge) on top of the Jetson image.
+# The base image already has mavros_msgs; this adds the mavros node itself,
+# mavros_extras and the GeographicLib datasets mavros needs at startup.
+#
+#   docker build -f docker/Dockerfile.mavros -t activeslam:noetic-mavros --network host docker/
+#   (add --build-arg http_proxy=... --build-arg https_proxy=... if needed)
+# docker/run.sh picks activeslam:noetic-mavros automatically on Jetson when it exists.
+ARG BASE=activeslam:noetic-rs254
+FROM ${BASE}
+
+USER root
+RUN set -e; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends ros-noetic-mavros ros-noetic-mavros-extras; \
+    /opt/ros/noetic/lib/mavros/install_geographiclib_datasets.sh; \
+    rm -rf /var/lib/apt/lists/*
+
+ARG USERNAME=evil1323
+USER $USERNAME

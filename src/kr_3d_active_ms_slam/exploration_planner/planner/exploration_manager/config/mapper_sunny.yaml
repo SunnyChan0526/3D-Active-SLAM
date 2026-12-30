@@ -1,17 +1,18 @@
 # global mapper config
 global:
-  # Room about 12 m long x 11 m wide. Origin near width centre,
-  # about 1 m from the end wall; recorded forward walks mainly follow +Y.
+  # Room about 11 m wide. Origin near width centre, about 1 m from the end wall;
+  # forward walks follow +Y. Y max raised 14 -> 30 m (2026-12-07): handheld
+  # runs reached y = 21-24 m and left the map.
   map_min_boundary_x: -8.0
   map_min_boundary_y: -3.0
   map_min_boundary_z: -0.1
   map_max_boundary_x: 8.0
-  map_max_boundary_y: 14.0
+  map_max_boundary_y: 30.0
   map_max_boundary_z: 2.5
   box_min_x: -8.0 # Used to bound the actual update range of the map
   box_min_y: -3.0
   box_max_x: 8.0
-  box_max_y: 14.0
+  box_max_y: 30.0
   box_max_z: 2.0
   resolution: 0.25 # resolution of the map (high impact on memory and computation usage
   max_ray_length: 5.0 # max raycast range, the smaller, the less computation demand, but shorter perception range
