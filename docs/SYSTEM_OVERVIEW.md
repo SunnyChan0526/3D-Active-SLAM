@@ -158,6 +158,7 @@ RViz 裡橘色箭頭是探索目標（`ftr`），紫色箭頭是 SLC 目標（`c
 - **IR emitter**：手持模式預設關閉（為了 VINS 特徵追蹤），會影響深度品質與物件位置。
 - **COP 偶爾回傳 0 個目標**：系統約每秒重新請求，約 30 秒後自行恢復。
 - **邊緣運算板效能未量測**：yolov8x-seg 很大；Python DBSCAN；每次評估 SLC 都要算 marginalCovariance；迴環比對隨偵測數階乘成長。
+- **GPS 飛行模式的位置會漂**：飛控的位置跟著一般 GPS 走，放著不動時 10 秒漂約 0.5 m、1 分鐘 1–4 m（12-09 到 12-23 每次飛行都一樣），所以同一張椅子可能被建成好幾個 landmark。要改善得換 VINS 或 RTK，調參數沒用。見 [GPS_DRIFT_ANALYSIS_20261229.md](reports/flight/GPS_DRIFT_ANALYSIS_20261229.md)。
 - **路徑寫死**：執行路徑已改為相對位置（11-24）；VINS 設定檔的 `output_path` 仍寫死容器使用者 `/home/evil1323/vins_output/`，文件與備份檔仍有舊路徑。
 
 ## 5. 在新電腦上恢復環境
@@ -176,10 +177,10 @@ RViz 裡橘色箭頭是探索目標（`ftr`），紫色箭頭是 SLC 目標（`c
 
 | 論文 | 關係 |
 |---|---|
-| 3D Active Metric-Semantic SLAM（Tao，RA-L 2024，arXiv 2309.06950） | 本專案複現的對象；論文與程式差異整理在 `setup/PAPER_PLANNING_AUDIT.md` |
-| RAVEN（Chen 等，T-RO 2026，arXiv 2610.37111） | 改進方向：特徵點 loop closure、λ 優先順序、感知導向軌跡（OFIF）。程式碼尚未公開 |
-| Perception-Aware Autonomous Exploration in Feature-Limited Environments（RA-L 2026，arXiv 2603.15605） | 低紋理室內環境的 VIO 感知導向探索 |
-| Region Based SLAM-Aware Exploration（arXiv 2504.10416） | 室內主動 loop closure 的觸發機制 |
-| SlideSLAM（T-RO 2025，arXiv 2406.17249） | 同團隊的多機語意 SLAM |
-| FALCON（HKUST，T-RO） | 開源探索基線 |
-| LA-Planner（Robotics-STAR-Lab，arXiv 2503.15273） | 開源的感知導向規劃器 |
+| 3D Active Metric-Semantic SLAM（Tao，RA-L 2024，[arXiv 2309.06950](https://arxiv.org/abs/2309.06950)） | 本專案複現的對象；論文與程式差異整理在 `setup/PAPER_PLANNING_AUDIT.md` |
+| RAVEN（Chen 等，T-RO 2026，[arXiv 2610.37111](https://arxiv.org/abs/2610.37111)） | 改進方向：特徵點 loop closure、λ 優先順序、感知導向軌跡（OFIF）。程式碼尚未公開 |
+| Perception-Aware Autonomous Exploration in Feature-Limited Environments（RA-L 2026，[arXiv 2603.15605](https://arxiv.org/abs/2603.15605)） | 低紋理室內環境的 VIO 感知導向探索 |
+| Region Based SLAM-Aware Exploration（[arXiv 2504.10416](https://arxiv.org/abs/2504.10416)） | 室內主動 loop closure 的觸發機制 |
+| SlideSLAM（T-RO 2025，[arXiv 2406.17249](https://arxiv.org/abs/2406.17249)） | 同團隊的多機語意 SLAM |
+| FALCON（HKUST，T-RO，[arXiv 2407.00577](https://arxiv.org/abs/2407.00577)） | 開源探索基線 |
+| LA-Planner（Robotics-STAR-Lab，[arXiv 2503.15273](https://arxiv.org/abs/2503.15273)，[GitHub](https://github.com/Robotics-STAR-Lab/LA-Planner)） | 開源的感知導向規劃器 |
