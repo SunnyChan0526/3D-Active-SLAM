@@ -1,0 +1,160 @@
+<launch>
+  <!-- Active SLAM on the drone WITHOUT VINS, flown manually (planning only).
+
+       The flight controller's own EKF (GPS/compass) replaces VINS: fcu_odom_as_vins.py
+       republishes /mavros/local_position/odom as /vins_estimator/odometry and
+       /vins_estimator/imu_propagate in VINS' exact conventions, so SLAM, semantics,
+       point clouds and the planner run unchanged.
+
+       Nothing is sent to the flight controller: no bridge, no trackers, planner in
+       planning_only mode. The pilot flies in LOITER/ALT_HOLD as usual.
+       Needs EKF position = GPS lock (outdoors). GPS accuracy (~1 m) limits map quality.
+       The origin (and the planner's map box around it) is the take-off point: nothing is
+       published until the first arming, so the stack can be started anywhere.
+       The planner's automatic mode is switched on at arming (planner_enable_on_arm.py);
+       for the walking-direction line run setup/handheld_direction_guide.py in a terminal.
+
+       handheld_test:=true (walking test, not for flight): origin = first pose after start
+       instead of the first arming, planner on at start instead of at arming, goal heights
+       0.8-1.8 m. Start it where the EKF has settled (GPS fix): the origin is latched once.
+
+       roslaunch setup/fcu_odom_mapping.launch fcu_url:=/dev/ttyACM0:115200
+       Bag (record:=true): setup/flight_runs/fcu_odom_mapping_*.bag -->
+  <arg name="fcu_url" default="/dev/ttyACM0:115200"/>
+  <arg name="gcs_url" default=""/>
+  <arg name="camera_mount_rpy" default="[0.0, 0.0, 0.0]"/>
+  <arg name="camera_offset" default="[0.0, 0.0, 0.0]"/>
+  <arg name="handheld_auto" default="true"/>
+  <!-- Walking test without arming: see the header. Off for flight. -->
+  <arg name="handheld_test" default="false"/>
+  <!-- Turn the planner's automatic mode on at arming (off at disarm). Without it the
+       planner waits forever: call /exploration_node/handheld_enable by hand. -->
+  <arg name="auto_enable_planner" default="true"/>
+  <arg name="start_rviz" default="false"/>
+  <arg name="start_camera" default="true"/>
+  <arg name="record" default="true"/>
+  <!-- Map box up to 4 m high (handheld mapper_sunny.yaml stops at 2 m). -->
+  <arg name="mapper_config" default="$(find exploration_manager)/config/mapper_flight.yaml"/>
+  <!-- SLC splits poses/landmarks into floors every slc_floor_height metres; 10 m keeps a
+       0-4 m flight on one floor (default 3.5 m would split it in two). -->
+  <arg name="slc_floor_height" default="10.0"/>
+  <!-- Flight height band for planner goals, metres above the take-off point.
+       An SLC goal is a past pose (key pose); the oldest nearby one is preferred, often
+       from the climb after take-off, so without a band the 2026-12-10 flight was asked
+       to descend 2.3 m to an SLC goal. With the band on, SLC key poses are clamped into
+       [z_min, z_max] and frontier viewpoints are sampled at z_samples heights in it.
+       Off: original UAV behaviour (viewpoints at frontier height, at least 0.9 m).
+       0.8-2.0 m since 2026-12-16 (was 1.5-3.0): the 2026-12-10 flight was flown at a median
+       0.7 m (half the time 0.3-1.0 m), so 1.5-3.0 m goals were above the usual flight height. -->
+  <arg name="handheld_height_limit" default="true"/>
+  <arg name="handheld_z_min" default="$(eval 0.8 if arg('handheld_test') else 0.8)"/>
+  <arg name="handheld_z_max" default="$(eval 1.8 if arg('handheld_test') else 2.0)"/>
+  <arg name="handheld_z_samples" default="3"/>
+  <!-- Merge a new point landmark into an existing one closer than this (m); sloam's yaml has 1.0.
+       With GPS the pose drifts: on 2026-12-22 (GPS check failed) one chair became 4 landmarks
+       up to 2.6 m apart. Replaying that bag: 1.0 m -> 5 landmarks, 2.0 m -> 3, 3.0 m -> 2 (the
+       2 chairs filmed). 2026-12-23 14:46 (chairs in a 4 m square, GPS within 1 m): 3.0 m merged
+       the black and wooden chairs and a stool into one landmark, so 2.0 m since. Objects need
+       to be ~3 m apart or more. -->
+  <arg name="data_association_distance" default="2.0"/>
+  <!-- SLC groups landmarks whose xy distance is within this (DBSCAN eps, at least 4 per group);
+       default 3.5 m. A 4 m square of chairs (diagonal 5.7 m) only forms a group with 6.0 m. -->
+  <arg name="slc_cluster_distance" default="6.0"/>
+  <!-- Weight f_sc on the SLC information gain; author's value 6 (indoor VINS runs keep it). On an
+       open field frontiers see many unknown cells: on 2026-12-23 16:08 SLC scored about 11 against
+       814 and lost all 19 comparisons. Recomputed from that flight: 100 wins 5 of 19, 300 wins 7,
+       1000 wins 14. 6.0 = original behaviour. -->
+  <arg name="slc_ig_weight" default="100.0"/>
+  <!-- Drop a detection when less than this share of its mask has depth within 6.5 m; 0 = off,
+       as in the original code. Off since 2026-12-29: replaying 2026-12-23 showed the far tent
+       has no depth at all (0%), so it never becomes a landmark, and the "tent" landmarks were
+       real chairs moved by GPS drift. Registered depth fills at most ~41% of a mask, so 0.5
+       drops every detection; 0.3 worked if a cleaner map is wanted while GPS drifts.
+       See docs/reports/flight/CHANGES_AFTER_FLIGHT_20261223.md item 3. -->
+  <arg name="min_near_ratio" default="0.0"/>
+  <param name="/process_cloud_node/min_near_ratio" value="$(arg min_near_ratio)"/>
+  <!-- A goal counts as reached when within 0.5 m horizontally and this height difference (m);
+       the guide reads it too and gives no height hints within it. The FCU height comes from the
+       barometer and drifted +0.5 to +2.4 m on the ground during the 2026-12-23 flight (-0.9,
+       -1.3 m on 12-22, 12-16), so the guide kept asking to descend after landing. This drone's
+       barometer cannot be fixed, so height is ignored (100 m) until the next airframe.
+       1.5 = tolerate drift only; 0 = original rule (3D distance within 0.5 m). -->
+  <arg name="reach_height_tolerance" default="100"/>
+  <param name="/exploration_node/fsm/handheld_reach_dz" value="$(arg reach_height_tolerance)"/>
+  <!-- Heading error (rad) accepted for "reached"; handheld default 0.2 (11 deg). On 2026-12-23
+       14:46 the two goals reached took 20 and 33 s after arriving just to hold the heading within
+       11 deg with the sticks. 0.52 (30 deg) keeps the goal direction inside the D435i colour view
+       (about +-35 deg). The guide reads this too. -->
+  <arg name="reach_yaw_tolerance" default="0.52"/>
+  <param name="/exploration_node/fsm/handheld_reach_yaw" value="$(arg reach_yaw_tolerance)"/>
+  <!-- After a goal is reached the rest of the tour is often recomputed. true: keep the next goal
+       and continue the new tour from it, as the author's drone does. false: the new tour starts
+       at the current position and replaces the goal just shown (likely why 6 of the 17 goals on
+       2026-12-23 16:08 lasted under 3 s). -->
+  <arg name="keep_goal" default="true"/>
+  <param name="/exploration_node/fsm/handheld_keep_goal" value="$(arg keep_goal)"/>
+
+  <include file="$(find mavros)/launch/apm.launch">
+    <arg name="fcu_url" value="$(arg fcu_url)"/>
+    <arg name="gcs_url" value="$(arg gcs_url)"/>
+  </include>
+
+  <node pkg="kr_ardupilot_bridge" type="fcu_odom_as_vins.py" name="fcu_odom_as_vins" output="screen">
+    <rosparam param="camera_mount_rpy" subst_value="true">$(arg camera_mount_rpy)</rosparam>
+    <rosparam param="camera_offset" subst_value="true">$(arg camera_offset)</rosparam>
+    <param name="origin_on_arm" value="$(eval not arg('handheld_test'))"/>
+    <remap from="~input" to="/mavros/local_position/odom"/>
+    <remap from="~odometry" to="/vins_estimator/odometry"/>
+    <remap from="~imu_propagate" to="/vins_estimator/imu_propagate"/>
+  </node>
+
+  <node if="$(arg auto_enable_planner)" pkg="kr_ardupilot_bridge" type="planner_enable_on_arm.py"
+        name="planner_enable_on_arm" output="screen">
+    <param name="enable_at_start" value="$(arg handheld_test)"/>
+  </node>
+
+  <include file="$(dirname)/all_legacy_planning_only.launch">
+    <arg name="start_vins" value="false"/>
+    <arg name="start_camera" value="$(arg start_camera)"/>
+    <arg name="start_rviz" value="$(arg start_rviz)"/>
+    <arg name="handheld_auto" value="$(arg handheld_auto)"/>
+    <arg name="mapper_config" value="$(arg mapper_config)"/>
+    <arg name="slc_floor_height" value="$(arg slc_floor_height)"/>
+    <arg name="handheld_height_limit" value="$(arg handheld_height_limit)"/>
+    <arg name="handheld_z_min" value="$(arg handheld_z_min)"/>
+    <arg name="handheld_z_max" value="$(arg handheld_z_max)"/>
+    <arg name="handheld_z_samples" value="$(arg handheld_z_samples)"/>
+    <arg name="data_association_distance" value="$(arg data_association_distance)"/>
+    <arg name="slc_cluster_distance" value="$(arg slc_cluster_distance)"/>
+    <arg name="slc_ig_weight" value="$(arg slc_ig_weight)"/>
+  </include>
+
+  <!-- docker/run.sh containers are removed on exit, so record into the mounted repo
+       (bags are gitignored), not ~/.ros. -->
+  <arg name="bag_dir" default="$(dirname)/flight_runs"/>
+  <!-- Besides odometry, the SLC chain (no point clouds, to keep the bag small):
+       semantic objects -> process_cloud cuboids / range-bearing -> SLAM landmarks and
+       trajectory -> loop_closure_submap_node -> SLC candidates. Shows where it stops.
+       Planner goal and status: share of time with a goal and goals reached (stage 1).
+       Candidate viewpoints (green points in RViz, about 1-2 MB per minute): shows whether the
+       planner published them when RViz does not (2026-12-23 16:12 video).
+       GPS: EKF-fused fix, GPS velocity and satellites next to the raw fix, to find GPS
+       jumps in flight (raw vs fused position, raw steps vs velocity). -->
+  <!-- Also record the camera (compressed) so a whole flight can be replayed offline through
+       mapping, detection, SLAM and the planner: about 4 MB/s, 2.5 GB per 10 min, written on the
+       Jetson only (no Wi-Fi). The mapper uses /camera/depth/image_rect_raw; detection uses color
+       and the depth registered from it. record_images:=false for the old, small bags. -->
+  <arg name="record_images" default="true"/>
+  <arg name="image_topics" value="$(eval '/camera/color/image_raw/compressed /camera/color/camera_info /camera/depth/image_rect_raw/compressedDepth /camera/depth/camera_info /tf_static' if arg('record_images') else '')"/>
+  <node if="$(arg record)" pkg="rosbag" type="record" name="fcu_odom_record" output="log"
+        args="-o $(arg bag_dir)/fcu_odom_mapping
+              /vins_estimator/odometry /mavros/local_position/odom /mavros/state
+              /mavros/global_position/raw/fix /factor_graph_atl/quadrotor/high_freq_odom
+              /factor_graph_atl/quadrotor/sloam_to_vio_odom /factor_graph_atl/loop_closure_submap
+              /car_cuboids /car_cuboids_body /semantic_range_bearing_measurements
+              /factor_graph_atl/optimized_point_landmarks
+              /factor_graph_atl/optimized_trajectory_with_pose_inds
+              /planning_vis/handheld_goal /planning_vis/viewpoints /exploration_node/handheld_status
+              /mavros/global_position/global /mavros/global_position/raw/gps_vel
+              /mavros/global_position/raw/satellites $(arg image_topics)"/>
+</launch>

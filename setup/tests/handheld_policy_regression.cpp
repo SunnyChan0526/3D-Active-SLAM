@@ -29,7 +29,20 @@ int main() {
   assert(handheldReached(.49, .19));
   assert(!handheldReached(.51, 0));
   assert(!handheldReached(.1, .21));
+  assert(handheldReached(.1, .5, .52));
+  assert(!handheldReached(.1, .53, .52));
   assert(!handheldReached(std::numeric_limits<double>::quiet_NaN(), 0));
   assert(!handheldReached(.1, std::numeric_limits<double>::quiet_NaN()));
+  // A goal kept across refreshed tours is still found through every token it was given.
+  HandheldGoalAliases aliases;
+  using Token = HandheldGoalAliases::Token;
+  assert(aliases.resolve(Token("ftr3", 1)) == Token("ftr3", 1));
+  aliases.keep(Token("ftr3", 1), Token("ftr12", 2));
+  aliases.keep(Token("ftr12", 2), Token("ftr9", 3));
+  assert(aliases.resolve(Token("ftr3", 1)) == Token("ftr9", 3));
+  assert(aliases.resolve(Token("ftr12", 2)) == Token("ftr9", 3));
+  assert(aliases.resolve(Token("ftr3", 2)) == Token("ftr3", 2));   // same name, other tour
+  aliases.clear();
+  assert(aliases.resolve(Token("ftr3", 1)) == Token("ftr3", 1));
   std::cout << "Handheld feedback policy regression passed" << std::endl;
 }

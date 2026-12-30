@@ -29,6 +29,68 @@ roslaunch kr_ardupilot_bridge ardupilot_bridge.launch fcu_url:=/dev/ttyACM0:9216
 # SITL:
 roslaunch kr_ardupilot_bridge ardupilot_bridge.launch fcu_url:=udp://127.0.0.1:14550@
 ```
+### Active SLAM without VINS, manual flight: `setup/fcu_odom_mapping.launch`
+Runs the whole Active SLAM stack on the drone with VINS off: camera, SLAM, semantics, point clouds, SLC candidates, and the planner in planning-only mode.
+
+`scripts/fcu_odom_as_vins.py` takes the flight controller's GPS/compass EKF pose (`/mavros/local_position/odom`) and republishes it as `/vins_estimator/odometry` and `/vins_estimator/imu_propagate`, in VINS's exact conventions:
+- frame ids `world`/`world`
+- orientation of the camera IMU optical frame
+- origin at the **take-off point**: nothing is published until the first arming, and the origin is kept across disarm and re-arm (`~origin_on_arm`)
+- optical x along world +x at start
+- velocity in the world frame
+
+So the rest of the stack runs unchanged.
+
+Safety:
+- **Nothing is sent to the flight controller.** There is no bridge and no trackers, and the planner is in `planning_only` mode.
+- The pilot flies in LOITER or ALT_HOLD as usual.
+
+Limits:
+- The flight controller needs an EKF position, which means GPS lock outdoors.
+- Map quality is limited by GPS accuracy, about 1 m.
+
+```bash
+docker/run.sh   # then, inside the container:
+roslaunch setup/fcu_odom_mapping.launch fcu_url:=/dev/ttyACM0:115200   # gcs_url:=udp://@<laptop-ip>:14550 for QGC
+```
+- `record:=true` (default) writes `setup/flight_runs/fcu_odom_mapping_*.bag`: odometry, MAVROS state, GPS, SLAM odometry, and the SLC chain (cuboids, range-bearing, SLAM landmarks and trajectory, SLC candidates).
+- `camera_mount_rpy` and `camera_offset` describe the camera's mounting on the body.
+- Map box, from the take-off point (`config/mapper_flight.yaml`):
+  - x from −15 to 15 m (handheld: ±8 m)
+  - y from −3 to 30 m, with +y the camera's forward direction at take-off
+  - z up to 4 m (handheld `mapper_sunny.yaml` stops at 2 m)
+- `slc_floor_height:=10` keeps a 0–4 m flight on one SLC "floor". The default of 3.5 m would split the flight in two.
+- Planner goals stay in a flight height band, 0.8–2.0 m above the take-off point by default (1.5–3.0 m until 2026-12-16; the 2026-12-10 flight had a median height of 0.7 m) (`handheld_height_limit`, `handheld_z_min`, `handheld_z_max`, `handheld_z_samples`):
+  - An SLC goal is a past pose, and `loop_closure_submap_node` prefers the oldest one near the object cluster, often from the climb after take-off. On 2026-12-10, with no band, the guide asked for a 2.3 m descent to an SLC goal. With the band, SLC goals are clamped into it.
+  - Frontier viewpoints are sampled at `handheld_z_samples` heights in the band, instead of at the frontier's own height (at least 0.9 m).
+  - `handheld_height_limit:=false` restores the original behaviour.
+- The planner's automatic mode starts **at arming** and pauses at disarm (`scripts/planner_enable_on_arm.py`, `auto_enable_planner:=true` by default). It calls `/exploration_node/handheld_enable`, retrying until the planner accepts. Before 2026-12-10 nothing called it, so the planner never produced goals in flight.
+- The direction to the current goal (relative to the nose, with distance, turn and height) is not shown by the launch. Run it in a second terminal: `docker/run.sh`, then `python3 setup/handheld_direction_guide.py` after sourcing `setup/source_active_slam.bash`. The goal is also the orange arrow in RViz.
+- SITL check of the auto-enable on 2026-12-10, with the live D435i: no planner status before arming; at arming "已啟用" followed by routes within 2 s; "自動規劃已暫停" about 5 s after disarm.
+
+#### Watching from a laptop (RViz off the Jetson)
+RViz on the Orin NX slows down as the map grows (1 fps late in the 2026-12-10 flight) and shares the CPU with SLAM. To watch from an Ubuntu 20.04 laptop with ROS Noetic on the same Wi-Fi or hotspot:
+
+1. Jetson, inside the container (`docker/run.sh`): `setup/start_fcu_flight.sh` (extra `roslaunch` args are passed on, e.g. `fcu_url:=...`). It sets `ROS_IP` to the Jetson's network address, starts `fcu_odom_mapping.launch` with `start_rviz:=false`, and prints the laptop command. `setup/start_fcu_flight.sh --guide` runs the direction guide with the same settings. `setup/start_fcu_flight.sh --handheld` (= `handheld_test:=true`) is a walking test without arming: origin at the first pose after start, planner on at start, goal heights 0.8-1.8 m. Start it only once the GPS is steady; on 2026-12-16 a site between buildings jumped about 25 m in 30 s with 12 satellites and eph 0.8 m, which put the pose outside the map box.
+2. Laptop, once: `scp -r jetson@<jetson-ip>:<repo>/setup/laptop ~/activeslam_laptop` and `sudo apt install ros-noetic-image-transport-plugins`.
+3. Laptop: `~/activeslam_laptop/laptop_rviz.sh <jetson-ip>` (RViz), `--guide` (direction guide), `--check` (connection and topic rates only), `--port N` if the master is not on 11311.
+
+   Ubuntu 22.04 or newer (no Noetic packages): install Docker and use `~/activeslam_laptop/laptop_docker.sh` with the same arguments; skip the `apt install`. The first run creates a container `noetic-laptop` from `osrf/ros:noetic-desktop` (about 3 GB, needs internet) with host networking and X11, installs the image plugins, and later runs reuse it. NVIDIA GPUs are used through nvidia-container-toolkit when present, otherwise `/dev/dri`. `--shell` opens bash in the container, `--remove` deletes it. Tested on 2026-12-15 on the Jetson (SITL, `ACTIVESLAM_LAPTOP_IMAGE=activeslam:noetic-mavros` since the osrf image is amd64-oriented): `--check`, `--guide` and RViz worked; the GPU fallback path ran because the Jetson rejects `--gpus`.
+
+Why `ROS_IP` matters: without it the Jetson's nodes advertise the hostname `yahboom`. The laptop then lists topics but receives no data; `laptop_rviz.sh` reports this case. The laptop config `setup/laptop/real_robot_laptop.rviz` is `real_robot.rviz` with the image panels on compressed transport and the growing segmentation cloud and two unused maps off; the Jetson-only `PolyhedronArray` plugin is removed.
+
+Tested on 2026-12-15 with SITL as the FC, no camera, and a separate Noetic container as the laptop: `--check` connected (`/mavros/state` 1.4 Hz, `occupancy_global` 4.3 Hz), the wrong-port case reported the master unreachable, the guide received the pose after arming, and RViz ran 40 s with the laptop config without errors. Not yet tried from a real laptop over Wi-Fi.
+
+Smoke test on 2026-12-09, with SITL as the flight controller and the live D435i:
+- All 14 nodes started.
+- `/vins_estimator/odometry` and `/vins_estimator/imu_propagate` ran at 30 Hz, with frame `world/world`, start position 0 and roll −89.9° (optical).
+- SLAM `high_freq_odom` ran at 5 Hz, and depth at 30 Hz.
+
+First real flight on 2026-12-09:
+- 44 s armed in LOITER, about 20 m flown, no node died.
+- The origin was then set on the first pose. It ended up about 35 m from the take-off point, either from EKF movement after power-up or from the vehicle being carried. The whole flight was outside the planner's map box, so there was no map and no planner output.
+- Since then, the origin is latched at arming. SITL check: 0 messages before arming, the first pose after arming is (0, 0, 0), and after a 2 m takeoff the pose is (−0.03, 0.03, 1.99).
+
 ### Drone-mode exploration: `setup/flight_ardupilot.launch`
 Starts the camera, VINS and the SLAM stack; the planner with `planning_only:=false`; and `launch/control.launch`, which runs:
 - `trackers_manager`, using VINS `imu_propagate` as odometry

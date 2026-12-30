@@ -79,6 +79,8 @@ void msExplorationFSM::handheldVisualize(bool local_valid) {
 void msExplorationFSM::handheldStep() {
   if (!handheld_armed_) return;
   const ros::Time now = ros::Time::now();
+  const double since_tick = (now - handheld_prev_tick_).toSec();  // 0.01 s unless blocked
+  handheld_prev_tick_ = now;
   if (expl_manager_->ep_->closure_just_triggered_ &&
       (now - closure_trigger_time_).toSec() >= 60.0)
     expl_manager_->ep_->closure_just_triggered_ = false;
@@ -91,10 +93,26 @@ void msExplorationFSM::handheldStep() {
   };
   const double vio_age = (now - odom_time_).toSec();
   const double slam_age = (now - slam_odom_time_).toSec();
-  if (!fd_->have_odom_ || vio_age < 0 || vio_age > .5 || slam_age < 0 || slam_age > 1.0 ||
+  const bool too_old = vio_age > .5 || slam_age > 1.0;
+  // The node spins single-threaded. After a long callback (a planner call takes 0.2-0.9 s,
+  // map and frontier updates also block), this tick can run before the odometry that queued
+  // meanwhile. Pausing then dropped the goal right after every plan (12-16 flights: 25% and
+  // 49% of statuses were this pause). Skip one tick so the queued odometry is read first;
+  // odometry that is really missing still pauses on the next tick.
+  if (too_old && fd_->have_odom_ && since_tick > .1) {
+    ROS_INFO_THROTTLE(5.0, "[Handheld Auto] node was blocked %.2f s; reading queued odometry first (vio %.2f s, slam %.2f s old)",
+                      since_tick, vio_age, slam_age);
+    return;
+  }
+  // FCU odometry is stamped with FCU time mapped to this clock, which can run up to ~0.11 s
+  // ahead (12-16, 12-22 bags). Rejecting any future stamp paused 32% of the 12-22 statuses.
+  const bool from_future = vio_age < -.2 || slam_age < -.2;
+  if (!fd_->have_odom_ || from_future || too_old ||
       !fd_->vio_odom_pos_.allFinite() || !fd_->slam_odom_pos_.allFinite() ||
       !fd_->vio_odom_vel_.allFinite() || !std::isfinite(fd_->vio_odom_yaw_) ||
       fd_->vio_odom_vel_.norm() > 2.0) {
+    ROS_WARN_THROTTLE(2.0, "[Handheld Auto] pose check failed: have_odom %d vio %.2f s slam %.2f s speed %.2f m/s",
+                      fd_->have_odom_, vio_age, slam_age, fd_->vio_odom_vel_.norm());
     handheldStatus("定位不新鮮或移動異常，暫停規劃；不會假定已走完路線。");
     pause();
     return;
@@ -130,7 +148,12 @@ void msExplorationFSM::handheldStep() {
     handheldStatus("真實語意迴環量測成功，重新評估探索路線。");
   }
   if (handheld_has_goal_) {
-    const double distance = (fd_->slam_odom_pos_ - handheld_goal_).norm();
+    // In GPS flights the FCU height (barometer) drifts 1-2.4 m in a few minutes (2026-12-23: the
+    // guide asked to descend 2.2 m while the drone sat on the ground). With handheld_reach_dz
+    // set, a height error within it is ignored, so only the horizontal distance counts.
+    const Eigen::Vector3d offset = fd_->slam_odom_pos_ - handheld_goal_;
+    const double distance = handheld_reach_dz_ > 0 && std::abs(offset.z()) <= handheld_reach_dz_
+        ? offset.head<2>().norm() : offset.norm();
     const double yaw_error = range(fd_->slam_odom_yaw_ - handheld_goal_yaw_);
     const bool closure = handheld_goal_token_.first.find("clo") == 0;
     // Start the SLC measurement within 0.5 m, but keep it running until the
@@ -168,7 +191,7 @@ void msExplorationFSM::handheldStep() {
       handheldCancelClosure();
       handheld_closure_wait_ = false;
       handheldStatus("已離開語意迴環位置，停止本次量測等待。");
-    } else if (!closure && handheldReached(distance, yaw_error)) {
+    } else if (!closure && handheldReached(distance, yaw_error, handheld_reach_yaw_)) {
       if (handheld_observation_since_.isZero()) handheld_observation_since_ = now;
       if ((now - handheld_observation_since_).toSec() < 1.0) return;
       expl_manager_->confirmHandheldObservation(handheld_goal_token_, false);
@@ -201,7 +224,7 @@ void msExplorationFSM::handheldStep() {
   handheld_last_plan_ = now;
   state_ = PLAN_BEHAVIOR;
   const int result = callExplorationPlanner();
-  ROS_INFO_STREAM("[Handheld Plan Result] " << result);
+  ROS_INFO_STREAM("[Handheld Plan Result] " << result << " in " << (ros::Time::now() - now).toSec() << " s");
   if (result == EXPL_RESULT::WAIT_PLAN) {
     if (!handheld_waiting_) handheld_wait_start_ = now;
     handheld_waiting_ = true;

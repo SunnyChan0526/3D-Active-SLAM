@@ -5,7 +5,7 @@
 最後更新：2026-11-17（main `314d3ae`，PR #1 合併後）
 
 用途：換電腦或開新的 Claude 對話時先讀這份，了解**系統是什麼、怎麼跑、有哪些已知限制**。
-**要做什麼、做到哪**請看 [NEXT_STEPS_ROADMAP.md](NEXT_STEPS_ROADMAP.md)，這份不放待辦事項。
+**要做什麼、做到哪**請看 [FLIGHT_STAGE_PLAN.md](FLIGHT_STAGE_PLAN.md)（12 月起的飛行測試）和 [HANDHELD_PORTING_ROADMAP.md](HANDHELD_PORTING_ROADMAP.md)（11 月的手持測試與移植），這份不放待辦事項。
 
 ## 0. 快速說明
 
@@ -158,6 +158,7 @@ RViz 裡橘色箭頭是探索目標（`ftr`），紫色箭頭是 SLC 目標（`c
 - **IR emitter**：手持模式預設關閉（為了 VINS 特徵追蹤），會影響深度品質與物件位置。
 - **COP 偶爾回傳 0 個目標**：系統約每秒重新請求，約 30 秒後自行恢復。
 - **邊緣運算板效能未量測**：yolov8x-seg 很大；Python DBSCAN；每次評估 SLC 都要算 marginalCovariance；迴環比對隨偵測數階乘成長。
+- **GPS 飛行模式的位置會漂**：飛控的位置跟著一般 GPS 走，放著不動時 10 秒漂約 0.5 m、1 分鐘 1–4 m（12-09 到 12-23 每次飛行都一樣），所以同一張椅子可能被建成好幾個 landmark。要改善得換 VINS 或 RTK，調參數沒用。見 [GPS_DRIFT_ANALYSIS_20261229.md](reports/flight/GPS_DRIFT_ANALYSIS_20261229.md)。
 - **路徑寫死**：執行路徑已改為相對位置（11-24）；VINS 設定檔的 `output_path` 仍寫死容器使用者 `/home/evil1323/vins_output/`，文件與備份檔仍有舊路徑。
 
 ## 5. 在新電腦上恢復環境

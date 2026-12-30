@@ -1,6 +1,6 @@
 # 步驟 2：Ground truth 與錄資料流程
 
-> 建立：2026-11-24。對應 [NEXT_STEPS_ROADMAP.md](../docs/NEXT_STEPS_ROADMAP.md) 步驟 2。
+> 建立：2026-11-24。對應 [HANDHELD_PORTING_ROADMAP.md](../docs/HANDHELD_PORTING_ROADMAP.md) 步驟 2。
 > 原則不變：全程 `fsm/planning_only=true`，正式實驗 `ig_weight` 一律用 6。
 
 ## 目的

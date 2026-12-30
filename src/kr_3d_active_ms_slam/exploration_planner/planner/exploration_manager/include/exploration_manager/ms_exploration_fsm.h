@@ -4,6 +4,8 @@
 #include <Eigen/Eigen>
 
 #include <ros/ros.h>
+#include <ros/callback_queue.h>
+#include <ros/spinner.h>
 #include <nav_msgs/Path.h>
 #include <std_msgs/Empty.h>
 #include <nav_msgs/Odometry.h>
@@ -69,6 +71,13 @@ private:
   std::atomic<std::uint64_t> handheld_closure_result_{0};
   size_t handheld_closure_request_ = 0;
   ros::Time handheld_last_plan_, handheld_wait_start_, handheld_closure_start_, slam_odom_time_;
+  // > 0: a goal counts as reached when the horizontal distance is within 0.5 m and the height
+  // difference within this (m); 0: 3D distance within 0.5 m (original rule).
+  double handheld_reach_dz_ = 0.0;
+  // Heading error (rad) accepted for "reached"; 0.2 by default. A drone flown by hand took
+  // 20-33 s to hold the heading within 0.2 rad (2026-12-23), so flights use more.
+  double handheld_reach_yaw_ = 0.2;
+  ros::Time handheld_prev_tick_;  // start of the previous handheldStep, to see if the node was blocked
   ros::Time handheld_observation_since_;
   Vector3d handheld_plan_pos_ = Vector3d::Zero(), handheld_goal_ = Vector3d::Zero();
   double handheld_plan_yaw_ = 0, handheld_goal_yaw_ = 0;
@@ -86,6 +95,12 @@ private:
   /* ROS utils */
   ros::NodeHandle node_;
   ros::Timer exec_timer_, safety_timer_, vis_timer_, frontier_timer_;
+  // Handheld/flight mode spins single-threaded; the frontier update (frontier search and A*
+  // cost matrix, 0.5-1.8 s on a large map) runs on its own queue and thread so it does not
+  // block odometry and the planner (2026-12-23 flight: 51 s with no goal).
+  ros::CallbackQueue frontier_queue_;
+  std::unique_ptr<ros::AsyncSpinner> frontier_spinner_;
+  ros::WallTime frontier_last_end_;
   ros::Subscriber trigger_sub_, odom_sub_slam_, odom_sub_vio_;
   ros::Publisher replan_pub_, new_pub_, bspline_pub_, traj_goal_pub_;
   std::string srv_name_;

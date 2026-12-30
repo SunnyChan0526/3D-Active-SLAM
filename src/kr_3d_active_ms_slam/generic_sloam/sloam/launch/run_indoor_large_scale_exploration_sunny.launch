@@ -5,6 +5,12 @@
     <rosparam
         file="$(find sloam)/params/sloam_active_slam_sunny.yaml"
         command="load" />
+    <!-- Merge a new point landmark with an existing one closer than this (m). The yaml value
+         unless a caller sets it: GPS flights use a larger value, see setup/fcu_odom_mapping.launch. -->
+    <arg name="data_association_distance" default="" />
+    <param if="$(eval arg('data_association_distance') != '')"
+           name="/factor_graph_atl/data_association_distance_normed"
+           value="$(arg data_association_distance)" type="double" />
 
     <node pkg="sloam"
           type="sloam_active_slam_input_node"

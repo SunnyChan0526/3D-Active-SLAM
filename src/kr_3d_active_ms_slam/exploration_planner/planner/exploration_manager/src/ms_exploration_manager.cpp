@@ -69,6 +69,9 @@ namespace ms_planner
     // Weight f_sc on the SLC information gain (author's hard-coded value: 6).
     nh.param("active_closure/ig_weight", closure_ig_weight_, 6.0);
     ROS_INFO("[Active Loop Closure] SLC information gain weight f_sc = %.2f", closure_ig_weight_);
+    // true: a refreshed tour starts at the current goal and keeps it first (author's drone logic);
+    // false: it starts at the current position and replaces the goal.
+    nh.param("fsm/handheld_keep_goal", handheld_keep_goal_, false);
     nh.param("handheld_height/z_min", handheld_z_min_, 0.0);
     nh.param("handheld_height/z_max", handheld_z_max_, 0.0);
     if (handheld_feedback_) {
@@ -494,7 +497,10 @@ namespace ms_planner
             copyEdToPlanning();
             frontier_finder_->copyFrontierToPlanning();
             frontier_finder_->global_tour_planned = false;
-            findGlobalTour(graph_pos, graph_vel, graph_yaw, ed_->info_gains_);
+            if (handheld_keep_goal_)  // goals are in SLAM coordinates, like graph_pos
+              findGlobalTour(replan_next_pos_, graph_vel, Eigen::Vector3d(replan_next_yaw_, 0, 0), ed_->info_gains_);
+            else
+              findGlobalTour(graph_pos, graph_vel, graph_yaw, ed_->info_gains_);
             transitGlobalPlanState(GLOBAL_PLAN_STATE::REPLAN, "Handheld refresh");
             mutex_.unlock();
             return plan_status;
@@ -1149,6 +1155,15 @@ namespace ms_planner
     applyGlobalPlan(state, result, request_id);
   }
 
+  // Caller holds mutex_ in handheld mode.
+  void msExplorationManager::rejectGlobalPlan(const std::string& reason)
+  {
+    // INIT_PLAN drops the whole tour. With a goal in progress keep the old tour instead;
+    // PLAN_RECV requests a new one again on a later step.
+    const bool keep_tour = handheld_feedback_ && handheld_keep_goal_ && !active_slam_goal_indices_.empty();
+    transitGlobalPlanState(keep_tour ? GLOBAL_PLAN_STATE::PLAN_RECV : GLOBAL_PLAN_STATE::INIT_PLAN, reason);
+  }
+
   void msExplorationManager::applyGlobalPlan(const actionlib::SimpleClientGoalState &state,
                         const exploration_msgs::PlanCOPResultConstPtr &result, size_t request_id)
   {
@@ -1157,7 +1172,7 @@ namespace ms_planner
     if (handheld_feedback_ && request_id != global_request_id_) return;
     if (!result || state != actionlib::SimpleClientGoalState::SUCCEEDED) {
       ROS_ERROR("Global COP request failed; no result accepted.");
-      transitGlobalPlanState(GLOBAL_PLAN_STATE::INIT_PLAN, "globalPlanDoneCB failure");
+      rejectGlobalPlan("globalPlanDoneCB failure");
       return;
     }
     if (handheld_feedback_) {
@@ -1177,8 +1192,27 @@ namespace ms_planner
       }
       if (!valid) {
         ROS_ERROR("[Handheld COP] Empty or invalid tour rejected; no observation progress changed.");
-        transitGlobalPlanState(GLOBAL_PLAN_STATE::INIT_PLAN, "Handheld invalid COP result");
+        rejectGlobalPlan("Handheld invalid COP result");
         return;
+      }
+    }
+    // Goal in progress: it stays the first stop. Save it before planned_ed_ is overwritten,
+    // because "ftrN" is an index into planned_ed_. (Empty tour: nothing to keep.)
+    const bool keep_goal = handheld_feedback_ && handheld_keep_goal_ && !active_slam_goal_indices_.empty();
+    std::string kept_goal;
+    Vector3d kept_pos(0, 0, 0), kept_average(0, 0, 0);
+    double kept_yaw = 0;
+    int kept_gain = 0;
+    if (keep_goal) {
+      kept_goal = active_slam_goal_indices_.front();
+      const int idx = std::stoi(kept_goal.substr(3));
+      if (kept_goal.rfind("ftr", 0) == 0) {
+        kept_pos = planned_ed_->points_[idx];
+        kept_yaw = planned_ed_->yaws_[idx];
+        kept_average = planned_ed_->averages_[idx];
+        kept_gain = planned_ed_->info_gains_[idx];
+      } else {
+        kept_pos = planned_closure_id_to_pose_[idx];
       }
     }
     // We receive the plan. Now, first decompose the msg
@@ -1217,7 +1251,10 @@ namespace ms_planner
     init_tour_len_ = goal_indices_.size();
     auto pos_first = planned_ed_->points_[goal_indices_[0]];
     auto pos_last = planned_ed_->points_[goal_indices_[goal_indices_.size() - 1]];
-    if ((pos_first - fd_->start_pt_).norm() > (pos_last - fd_->start_pt_).norm())
+    const Vector3d tour_start = keep_goal ? kept_pos :
+        (handheld_feedback_ ? fd_->start_pt_slam_ : fd_->start_pt_);
+    const Vector3d reverse_ref = keep_goal ? kept_pos : fd_->start_pt_;
+    if ((pos_first - reverse_ref).norm() > (pos_last - reverse_ref).norm())
     {
       ROS_WARN_STREAM("Reverse the goal indices");
       std::reverse(goal_indices_.begin(), goal_indices_.end());
@@ -1237,12 +1274,48 @@ namespace ms_planner
     }
     size_t curr_key_pose_idx = latest_key_pose_idx_;
     std::vector<std::string> tmp_refined_seq;
-    planActiveLoopClosurePath(handheld_feedback_ ? fd_->start_pt_slam_ : fd_->start_pt_, goal_indices_, budget, 
+    planActiveLoopClosurePath(tour_start, goal_indices_, budget,
                             tmp_cost_mat, tmp_corr_mat, dim, 
                             curr_key_pose_idx, tmp_keypose_ids, tmp_keypose_poses,
                             tmp_keypose_centroids,
                             tmp_refined_seq);
+    if (keep_goal) {
+      // The request covered every frontier, so the kept goal can appear again: visit it once.
+      std::vector<std::string> rest;
+      for (const auto& goal : tmp_refined_seq) {
+        bool same = goal == kept_goal && goal.rfind("clo", 0) == 0;
+        if (goal.rfind("ftr", 0) == 0 && kept_goal.rfind("ftr", 0) == 0) {
+          const int idx = std::stoi(goal.substr(3));
+          same = handheldReached((planned_ed_->points_[idx] - kept_pos).norm(),
+                                 std::remainder(planned_ed_->yaws_[idx] - kept_yaw, 2 * M_PI));
+        }
+        if (!same) rest.push_back(goal);
+      }
+      tmp_refined_seq = rest;  // without the kept goal: getPathForRefinedTour() looks up new frontiers
+    }
     // Save the data for asynchroneous execution
+    const std::vector<std::string> path_seq = tmp_refined_seq;
+    if (keep_goal) {
+      const HandheldGoalAliases::Token old_token(kept_goal, handheld_generation_);
+      if (kept_goal.rfind("ftr", 0) == 0) {
+        // Appended after the new viewpoints, whose indices therefore do not change.
+        kept_goal = "ftr" + std::to_string(planned_ed_->points_.size());
+        planned_ed_->points_.push_back(kept_pos);
+        planned_ed_->yaws_.push_back(kept_yaw);
+        planned_ed_->averages_.push_back(kept_average);
+        planned_ed_->info_gains_.push_back(kept_gain);
+      }
+      tmp_refined_seq.insert(tmp_refined_seq.begin(), kept_goal);
+      goal_seq_pos.insert(goal_seq_pos.begin(), kept_pos);
+      const HandheldGoalAliases::Token new_token(kept_goal, handheld_generation_ + 1);
+      handheld_aliases_.keep(old_token, new_token);
+      // Same goal: its count of failed local plans goes on.
+      if (handheld_last_planned_token_ == old_token) handheld_last_planned_token_ = new_token;
+      ROS_INFO_STREAM("[Handheld COP] Keeping current goal " << old_token.first << " as " << kept_goal
+                      << "; new tour continues from it");
+    } else {
+      handheld_aliases_.clear();
+    }
     active_slam_goal_indices_ = tmp_refined_seq;
     if (handheld_feedback_) {
       ++handheld_generation_;
@@ -1265,7 +1338,12 @@ namespace ms_planner
     }
     
     frontier_finder_->global_tour_planned = true;
-    frontier_finder_->getPathForRefinedTour(handheld_feedback_ ? fd_->start_pt_slam_ : fd_->start_pt_, tmp_refined_seq, tmp_keypose_poses, planned_ed_->global_tour_);
+    if (keep_goal) {
+      vector<Vector3d> to_kept;
+      ViewNode::searchPath(fd_->start_pt_slam_, kept_pos, to_kept);
+      planned_ed_->global_tour_.insert(planned_ed_->global_tour_.end(), to_kept.begin(), to_kept.end());
+    }
+    frontier_finder_->getPathForRefinedTour(tour_start, path_seq, tmp_keypose_poses, planned_ed_->global_tour_);
     transitGlobalPlanState(GLOBAL_PLAN_STATE::PLAN_RECV, "globalPlanDoneCB");
   }
 
@@ -1335,8 +1413,9 @@ namespace ms_planner
     return unplanned;
   }
 
-  bool msExplorationManager::handheldGoalCurrent(const std::pair<std::string, size_t>& token) {
+  bool msExplorationManager::handheldGoalCurrent(const std::pair<std::string, size_t>& given_token) {
     std::lock_guard<std::mutex> lock(mutex_);
+    const auto token = handheld_aliases_.resolve(given_token);
     if (token.second != handheld_generation_) return false;
     return token.first == "single" ? active_slam_goal_indices_.empty() :
         (!active_slam_goal_indices_.empty() && active_slam_goal_indices_.front() == token.first);
@@ -1371,8 +1450,9 @@ namespace ms_planner
   }
 
   bool msExplorationManager::confirmHandheldObservation(
-      const std::pair<std::string, size_t>& token, bool closure_observed) {
+      const std::pair<std::string, size_t>& given_token, bool closure_observed) {
     std::lock_guard<std::mutex> lock(mutex_);
+    const auto token = handheld_aliases_.resolve(given_token);
     if (!handheld_feedback_ || token.second != handheld_generation_ ||
         active_slam_goal_indices_.empty() || token.first != active_slam_goal_indices_.front()) return false;
     if (token.first.find("clo") == 0 && !closure_observed) return false;
@@ -1392,8 +1472,9 @@ namespace ms_planner
     handheld_last_planned_token_ = token;
   }
 
-  bool msExplorationManager::skipHandheldGoal(const std::pair<std::string, size_t>& token) {
+  bool msExplorationManager::skipHandheldGoal(const std::pair<std::string, size_t>& given_token) {
     std::lock_guard<std::mutex> lock(mutex_);
+    const auto token = handheld_aliases_.resolve(given_token);
     if (!handheld_feedback_ || token.second != handheld_generation_ || active_slam_goal_indices_.empty() ||
         token.first != active_slam_goal_indices_.front()) return false;
     ROS_WARN_STREAM("[Handheld Skipped, NOT completed] " << token.first);

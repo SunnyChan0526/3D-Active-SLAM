@@ -385,7 +385,7 @@ void SemanticFactorGraphWrapper::getAllPoses(std::vector<SE3> &optimized_poses,
 void SemanticFactorGraphWrapper::getAllLandmarks(
     std::vector<SE3> &optimized_landmark_pos, std::vector<size_t> &landmark_inds) {
   ROS_INFO_STREAM("point_landmark_counter_ is: " << point_landmark_counter_);
-  for (auto i = 0; i < point_landmark_counter_; i++) {
+  for (size_t i = 0; i <= point_landmark_counter_; i++) {  // <=: ids go up to the counter (largest id seen)
     gtsam::Point3 landmark_position = getPointLandmark(i);
     if (landmark_position.x() == gtsam::Point3().x() &&
         landmark_position.y() == gtsam::Point3().y() &&
@@ -408,7 +408,7 @@ void SemanticFactorGraphWrapper::getAllLandmarks(
     std::vector<SE3> &optimized_landmark_pos) {
   // print point_landmark_counter_
   ROS_INFO_STREAM("point_landmark_counter_ is: " << point_landmark_counter_);
-  for (auto i = 0; i < point_landmark_counter_; i++) {
+  for (size_t i = 0; i <= point_landmark_counter_; i++) {  // <=: ids go up to the counter (largest id seen)
     gtsam::Point3 landmark_position = getPointLandmark(i);
     if (landmark_position.x() == gtsam::Point3().x() &&
         landmark_position.y() == gtsam::Point3().y() &&
