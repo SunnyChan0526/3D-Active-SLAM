@@ -22,6 +22,9 @@ class TrackersManager : public nodelet::Nodelet
   bool last_cmd_initialized_ = false;
   //(new kr_mav_msgs::PositionCommand);
   bool critical_safety_entered_ = false;
+  // Command-to-odometry distance (m) that latches the stopping policy. Only an open-loop replay
+  // (setup/replay_autonomous.sh), where the recorded pose does not follow the trackers, raises it.
+  double max_cmd_odom_distance_ = 0.7;
   bool no_stopping_policy_ = false;
   
 
@@ -64,6 +67,7 @@ void TrackersManager::onInit(void)
 
   XmlRpc::XmlRpcValue tracker_list;
   priv_nh.getParam("trackers", tracker_list);
+  priv_nh.param("max_cmd_odom_distance", max_cmd_odom_distance_, 0.7);
   ROS_ASSERT(tracker_list.getType() == XmlRpc::XmlRpcValue::TypeArray);
   for(int i = 0; i < tracker_list.size(); i++)
   {
@@ -144,7 +148,7 @@ void TrackersManager::odom_callback(const nav_msgs::Odometry::ConstPtr &msg)
       if (cmd_ != NULL){
         // if cmd position is too different from msg position, if yes, print error msg and set cmd to be the odometry position with 0 velocity
         double distance_squared = std::pow((cmd_->position.x - msg->pose.pose.position.x),2) + std::pow((cmd_->position.y - msg->pose.pose.position.y),2) + std::pow((cmd_->position.z - msg->pose.pose.position.z),2);
-        if (last_cmd_initialized_ && distance_squared > 0.49){
+        if (last_cmd_initialized_ && distance_squared > max_cmd_odom_distance_ * max_cmd_odom_distance_){
           ROS_ERROR("+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++");
           ROS_ERROR_STREAM("UNSAFE!!! CALLING STOPPING POLICY! cmd position is too different from odom position, distance_squared: " << distance_squared);
           ROS_ERROR_STREAM("UNSAFE!!! CALLING STOPPING POLICY! cmd position is too different from odom position, distance_squared: " << distance_squared);
