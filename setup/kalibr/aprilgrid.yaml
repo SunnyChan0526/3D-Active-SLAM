@@ -1,0 +1,9 @@
+# Kalibr Aprilgrid target (setup/kalibr/README.md, step 1).
+# Made with: kalibr_create_target_pdf --type apriltag --nx 6 --ny 6 --tsize 0.035 --tspace 0.3
+# Printed on A3 at 100 %. MEASURE one printed tag edge (black square) with a ruler and put it
+# in tagSize (m); a wrong size scales every translation in the result.
+target_type: 'aprilgrid'
+tagCols: 6
+tagRows: 6
+tagSize: 0.035     # m, measured on the print
+tagSpacing: 0.3    # gap / tagSize, not metres

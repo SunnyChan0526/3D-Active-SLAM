@@ -40,3 +40,4 @@ setup/auto_mapping_checks/
 setup/planning_preview_resolved_params.yaml
 # Flight recordings, logs and ad-hoc analysis (setup/fcu_odom_mapping.launch)
 setup/flight_runs/
+setup/kalibr/runs/
