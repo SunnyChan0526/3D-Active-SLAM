@@ -59,7 +59,7 @@
   2026-12-16 在大樓間的場地：衛星 12、eph 0.78，但 30 秒內跳 25 m，這種情況**不飛**，換場地。
 - [ ] **相機**：彩色約 15 Hz、深度約 30 Hz，畫面有在動（12-10 出現過彩色畫面卡住，要停下重開）。
 - [ ] **YOLO 伺服器**：`activeslam-yolo-gpu` 在跑。
-- [ ] **錄 bag**：`setup/flight_runs/` 出現新的 `.bag.active`。
+- [ ] **錄 bag**：`setup/flight_runs/` 出現新的 `.bag.active`。每 10 分鐘約 8 GB（含 VINS 用的紅外線影像），起飛前確認 Jetson 硬碟還有 20 GB 以上。
 - [ ] **筆電**（有用的話）：`laptop_rviz.sh <ip> --check` 通過。
 - [ ] **電源**：電池電壓、Jetson 供電穩定（12-10 曾經斷電，bag 要事後修復）。
 - [ ] **遙控器**：模式開關（STABILIZE／ALT_HOLD／LOITER，階段 2、4 再加 GUIDED）、失控保護與 RTL 設定都確認過。
@@ -159,6 +159,7 @@
 **要驗證：** VINS 在這台飛機上的精度與穩定性；語意 loop closure 真的能修正漂移。飛控 EKF 這階段**仍用 GPS**，VINS 只給規劃／建圖用，GPS 當作參考答案。
 
 ### 3a｜離線重播（用階段 1 加錄的資料）
+> 12-31：12-23 以前的飛行 bag 都沒有 VINS 要的相機 IMU 和紅外線影像，不能用。`fcu_odom_mapping.launch` 從 12-31 起預設多錄這兩樣（`record_vins`，紅外線用 PNG 無損壓縮：同一段手持資料 VINS 結果和原始影像完全一樣；每秒多 8.8 MB、多用約 0.9 顆 CPU 核心）。重播：`setup/flight_vins_replay.sh <bag> <輸出資料夾>`，會自動和 GPS 對齊比較（`compare_vins_gps.py`）。在飛機上做 Kalibr 之前先用手持的標定，漂移數字只能參考。
 1. 硬體前置：機上相機–IMU 的 Kalibr 標定、相機減震座（README open item 3）。
 2. 至少 2 段飛行資料，VINS 重播：
    - 每段都初始化成功、全程不發散。
