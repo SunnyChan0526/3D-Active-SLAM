@@ -29,13 +29,13 @@ New-machine setup (native 20.04): see [new_ubuntu_migration.md](new_ubuntu_migra
 |---|---|---|---|---|
 | 0 | 飛行前準備：手持 pipeline（SLC、閉環）、Docker／Jetson 環境、ground truth 工具 | ✅ | `docker` → [#14](https://github.com/SunnyChan0526/3D-Active-SLAM/pull/14) | `stage-0-prep` |
 | — | ArduPilot bridge＋SITL（階段 4 的控制部分，VINS 自主飛行用） | ✅ SITL 測過 | `claude/flight-ardupilot` → [#13](https://github.com/SunnyChan0526/3D-Active-SLAM/pull/13) | `ardupilot-bridge` |
-| 1 | 手動飛行，GPS 定位，照規劃點飛 | 🟡 進行中（8 條過關條件 4 條 ✅） | `claude/fcu-odom-flight` → [#15](https://github.com/SunnyChan0526/3D-Active-SLAM/pull/15)；之後的工作開新分支 | `stage-1-wip` |
+| 1 | 手動飛行，GPS 定位，照規劃點飛 | 🟡 進行中（8 條過關條件 4 條 ✅） | `claude/fcu-odom-flight` → [#15](https://github.com/SunnyChan0526/3D-Active-SLAM/pull/15)；`stage/1-manual-flight` → [#18](https://github.com/SunnyChan0526/3D-Active-SLAM/pull/18)（中途合併：bag 重播自主規劃器、飛行錄 VINS 資料） | `stage-1-wip` |
 | 2a | GPS 自主飛行 launch＋SITL 測試 | ✅ 探索 6/6、安全行為全過 | `claude/stage2a-gps-sitl` → [#16](https://github.com/SunnyChan0526/3D-Active-SLAM/pull/16) | `stage-2a` |
-| 2b | 實機自主飛行（GPS）：懸停 → 單點 → 短程探索 | ⬜ 等階段 1 完成 | — | — |
-| 3 | 換成 VINS 定位（仍手動飛） | ⬜ | — | — |
+| 2b | 實機自主飛行（GPS）：懸停 → 單點 → 短程探索 | ⏸ 延後，等氣壓計（12-31 SITL：改送法躲不掉高度漂移） | — | — |
+| 3 | 換成 VINS 定位（仍手動飛） | 🟡 下一步（12-31 決定先於 2b）：錄影和離線重播工具好了，等減震座、Kalibr 和有 VINS 資料的飛行 | `stage/3-vins` | — |
 | 4 | 自主飛行（VINS 定位） | ⬜ | — | — |
 
-接下來：階段 1 剩下的地面測試和手動飛行（`docs/FLIGHT_STAGE_PLAN.md` 步驟 2、3），過了才做 2b。
+接下來：階段 1 剩下的地面測試和手動飛行（`docs/FLIGHT_STAGE_PLAN.md` 步驟 2、3，飛行時同時錄 VINS 資料），再做階段 3（相機減震座、Kalibr、VINS 離線重播 → 線上旁跑 → 規劃改用 VINS）。2b 等氣壓計解決再做；原因見計畫文件總覽下的「順序調整」。
 
 ### 分支怎麼開
 1. 新的 stage 從 `main` 開分支：`stage/<編號>-<名稱>`，例如 `stage/1-manual-flight`、`stage/2b-gps-flight`。
