@@ -25,6 +25,10 @@
        SITL (stage 2a): setup/sitl_gps/README.md. -->
   <arg name="mav_name" default="quadrotor"/>
   <arg name="fcu_url" default="/dev/ttyACM0:115200"/>
+  <!-- false: no MAVROS (setup/replay_autonomous.sh plays a flight bag instead). -->
+  <arg name="start_mavros" default="true"/>
+  <!-- Odometry the trackers follow (setup/replay_autonomous.sh feeds them their own commands). -->
+  <arg name="tracker_odom_topic" default="/vins_estimator/imu_propagate_body"/>
   <arg name="gcs_url" default=""/>
   <arg name="camera_mount_rpy" default="[0.0, 0.0, 0.0]"/>
   <arg name="camera_offset" default="[0.0, 0.0, 0.0]"/>
@@ -224,7 +228,8 @@
     <arg name="mav_name" value="$(arg mav_name)"/>
     <arg name="fcu_url" value="$(arg fcu_url)"/>
     <arg name="gcs_url" value="$(arg gcs_url)"/>
-    <arg name="tracker_odom_topic" value="/vins_estimator/imu_propagate_body"/>
+    <arg name="start_mavros" value="$(arg start_mavros)"/>
+    <arg name="tracker_odom_topic" value="$(arg tracker_odom_topic)"/>
     <arg name="vision_odom_topic" value="/vins_estimator/odometry_body"/>
     <arg name="forward_vision" value="false"/>
     <arg name="bridge_frame" value="fcu_origin"/>

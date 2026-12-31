@@ -1,0 +1,41 @@
+<launch>
+  <!-- Open-loop replay of a flight bag (fcu_odom_mapping.launch, with images, from 2026-12-23)
+       through the stage 2 autonomous planner (fcu_odom_autonomous.launch): same map, margins,
+       geofence and no-flight zones, but no MAVROS and no vehicle. The planner plans from the
+       recorded pose and its trajectories go to the trackers, which nobody follows, so this shows
+       which goals and trajectories the 2a planner would choose on real data and how often
+       planning fails there. It does not test flying: the recorded path does not react.
+       Run with setup/replay_autonomous.sh (private ROS master, sim time). -->
+  <arg name="geofence_min" default="[-5.0, -2.0, 0.5]"/>
+  <arg name="geofence_max" default="[5.0, 8.0, 2.5]"/>
+  <arg name="start_rviz" default="true"/>
+  <param name="/use_sim_time" value="true"/>
+
+  <node pkg="image_transport" type="republish" name="replay_color" output="log"
+        args="compressed in:=/camera/color/image_raw raw out:=/camera/color/image_raw"/>
+  <node pkg="image_transport" type="republish" name="replay_depth" output="log"
+        args="compressedDepth in:=/camera/depth/image_rect_raw raw out:=/camera/depth/image_rect_raw"/>
+  <include file="$(dirname)/depth_register.launch"/>
+
+  <include file="$(dirname)/fcu_odom_autonomous.launch">
+    <arg name="start_mavros" value="false"/>
+    <arg name="start_camera" value="false"/>
+    <arg name="start_semantic" value="false"/>  <!-- recorded detections are played -->
+    <arg name="start_cloud" value="false"/>
+    <arg name="start_rviz" value="false"/>
+    <arg name="record" value="false"/>
+    <arg name="geofence_min" value="$(arg geofence_min)"/>
+    <arg name="geofence_max" value="$(arg geofence_max)"/>
+    <arg name="tracker_odom_topic" value="/replay/cmd_odom"/>
+  </include>
+  <!-- The trackers follow an ideal vehicle (setup/replay_cmd_odom.py, started by
+       replay_autonomous.sh): fed the recorded pose, which does not follow them,
+       trackers_manager latches critical safety on the first trajectory and the planner then
+       waits in INIT_ROTATE for good (2026-12-30). -->
+  <!-- Even so, each new trajectory starts at the recorded pose, metres from where the ideal
+       vehicle went, so the command-to-odometry check is also turned off here (flights keep 0.7). -->
+  <param name="/quadrotor/trackers_manager/max_cmd_odom_distance" value="1000.0"/>
+
+  <node if="$(arg start_rviz)" pkg="rviz" type="rviz" name="replay_rviz" output="log"
+        args="-d $(dirname)/sitl_gps/sitl.rviz"/>
+</launch>
